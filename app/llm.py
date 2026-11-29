@@ -53,14 +53,25 @@ def _prompt(utterance: str, expecting: str) -> str:
 
 
 def _parse_json(text: str) -> dict | None:
+    """Lenient parse + normalise: LLMs answer "yes" for true, "20" for 20, add code fences, etc."""
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
     m = re.search(r"\{.*\}", text, flags=re.S)
     if not m:
         return None
-    data = json.loads(m.group(0))
-    out = {k: data.get(k) for k in SCHEMA["properties"]}
-    out["english_gloss"] = out.get("english_gloss") or ""
-    return out
+    d = json.loads(m.group(0))
+    yn = d.get("yes_no")
+    if isinstance(yn, str):
+        yn = {"yes": True, "true": True, "haan": True, "no": False, "false": False, "nahi": False}.get(yn.strip().lower())
+    ago = d.get("days_ago")
+    try:
+        ago = int(ago) if ago not in (None, "") else None
+    except (TypeError, ValueError):
+        ago = None
+    digits = "".join(c for c in str(d.get("digits") or "") if c.isdigit()) or None
+    intent = d.get("intent") if d.get("intent") in ("wages_unpaid", "work_not_given", "status_check", "other") else None
+    name = d.get("person_name") if isinstance(d.get("person_name"), str) and d.get("person_name").strip() else None
+    return {"intent": intent, "yes_no": yn if isinstance(yn, bool) else None, "digits": digits,
+            "person_name": name, "days_ago": ago, "english_gloss": str(d.get("english_gloss") or "")}
 
 
 def _extract_sarvam(utterance: str, expecting: str) -> dict | None:
@@ -68,15 +79,15 @@ def _extract_sarvam(utterance: str, expecting: str) -> dict | None:
     try:
         r = httpx.post(
             "https://api.sarvam.ai/v1/chat/completions",
-            headers={"api-subscription-key": config.SARVAM_API_KEY,
-                     "Authorization": f"Bearer {config.SARVAM_API_KEY}"},
+            headers={"api-subscription-key": config.SARVAM_API_KEY},
             json={"model": config.SARVAM_LLM_MODEL, "temperature": 0.1, "max_tokens": 400,
+                  "reasoning_effort": None,  # no thinking: ~0.3 s instead of ~15 s, fine for extraction
                   "messages": [
                       {"role": "system", "content": SYSTEM + " Reply with ONLY one JSON object with keys: "
                        + ", ".join(SCHEMA["properties"]) + ". intent is one of wages_unpaid, work_not_given, "
                        "status_check, other, or null."},
                       {"role": "user", "content": _prompt(utterance, expecting)}]},
-            timeout=12,
+            timeout=8,
         )
         r.raise_for_status()
         return _parse_json(r.json()["choices"][0]["message"]["content"])

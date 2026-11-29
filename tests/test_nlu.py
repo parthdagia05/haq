@@ -42,3 +42,9 @@ def test_llm_json_parsing_handles_think_tags_and_prose():
     out = llm._parse_json('<think>hmm</think> Sure: {"intent": "wages_unpaid", "days_ago": 20, "english_gloss": "No pay"} ok')
     assert out["intent"] == "wages_unpaid" and out["days_ago"] == 20 and out["digits"] is None
     assert llm.extract("कुछ", "x") is None  # no keys -> rules only
+
+
+def test_llm_output_normalised():
+    from app import llm
+    out = llm._parse_json('```json\n{"intent": "provide job card", "yes_no": "yes", "digits": "14-006", "days_ago": "20"}\n```')
+    assert out["intent"] is None and out["yes_no"] is True and out["digits"] == "14006" and out["days_ago"] == 20
