@@ -361,6 +361,11 @@ class Call:
         unpaid = [m for m in musters if m["stage"] != "paid"]
         if not unpaid:
             last = musters[-1] if musters else None
+            self.out["card"] = {"type": "paid", "worker": w["name_en"], "jobcard": w["jobcard"],
+                                "block": w["block_en"], "last_work": last["work_name_en"] if last else None,
+                                "last_end": last["end_date"] if last else None,
+                                "days": last["days_worked"] if last else 0,
+                                "amount": (last["days_worked"] * (last["wage_rate"] or config.WAGE_RATE)) if last else 0}
             self.say(f"{w['name_hi']} जी, आपकी सारी मज़दूरी का भुगतान हो चुका है।",
                      f"{w['name_en']}, all your wages have been paid.")
             if last:

@@ -9,7 +9,8 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const empty = (cols, text) => `<tr><td colspan="${cols}" class="note" style="text-align:center;padding:28px">${text}</td></tr>`;
 
 let map = null, layer = null, lastMap = null;
-let myPhone = null; try { myPhone = localStorage.getItem("haq_phone"); } catch (_) {}
+let myPhones = []; try { myPhones = Object.values(JSON.parse(localStorage.getItem("haq_phones") || "{}")); } catch (_) {}
+const isMine = (phone) => myPhones.includes(phone);
 // Reset wipes everyone's demo data, so only offer it on the machine running the app.
 if (!["localhost", "127.0.0.1"].includes(location.hostname)) $("#reset").remove();
 
@@ -105,7 +106,7 @@ async function loadMap(d) {
 
 function loadGrievances(g) {
   $("#gTable").innerHTML = "<tr><th>Ref</th><th>Worker</th><th>Block</th><th>Owed + comp.</th><th>Stuck</th><th>Sent to</th><th>Status</th></tr>" +
-    (g.length ? g.map((r, i) => `<tr class="click${r.phone === myPhone ? " mine" : ""}" style="--i:${i}" data-ref="${esc(r.ref)}"><td><b>${esc(r.ref)}</b>${r.phone === myPhone ? ' <span class="pill" style="border-color:var(--accent);color:var(--accent)">Yours</span>' : ""}<br><span class="note">${esc(r.channel_ref)}</span></td><td>${esc(r.name_en)}<br><span class="note">${esc(r.jobcard)}</span></td><td>${esc(r.block_en)}</td><td>${inr(r.wages_owed)} + ${inr(r.compensation)}<br><span class="note">${r.days_late} days late</span></td><td><span class="level ${r.stage_level}">${r.stage_level}</span></td><td style="max-width:240px">${esc(r.authority)}<br><span class="note">${esc(r.channel)}</span></td><td><span class="pill">${esc(statusLabel(r.status))}</span></td></tr>`).join("")
+    (g.length ? g.map((r, i) => `<tr class="click${isMine(r.phone) ? " mine" : ""}" style="--i:${i}" data-ref="${esc(r.ref)}"><td><b>${esc(r.ref)}</b>${isMine(r.phone) ? ' <span class="pill" style="border-color:var(--accent);color:var(--accent)">Yours</span>' : ""}<br><span class="note">${esc(r.channel_ref)}</span></td><td>${esc(r.name_en)}<br><span class="note">${esc(r.jobcard)}</span></td><td>${esc(r.block_en)}</td><td>${inr(r.wages_owed)} + ${inr(r.compensation)}<br><span class="note">${r.days_late} days late</span></td><td><span class="level ${r.stage_level}">${r.stage_level}</span></td><td style="max-width:240px">${esc(r.authority)}<br><span class="note">${esc(r.channel)}</span></td><td><span class="pill">${esc(statusLabel(r.status))}</span></td></tr>`).join("")
       : empty(7, "No grievances yet. Make a call from the simulator."));
   document.querySelectorAll("#gTable tr.click").forEach((tr) => tr.addEventListener("click", () => openG(tr.dataset.ref)));
   guideOps();
@@ -121,7 +122,7 @@ async function openG(ref) {
   $("#dlgBody").querySelectorAll("button[data-s]").forEach((b) => b.addEventListener("click", async () => {
     await fetch(`/api/grievances/${encodeURIComponent(ref)}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: b.dataset.s }) });
     $("#dlg").close(); refresh();
-    if (g.phone === myPhone || Guide.stage() === "ops") { Guide.stage("callback"); setTimeout(guideOps, 300); }
+    if (isMine(g.phone) || Guide.stage() === "ops") { Guide.stage("callback"); setTimeout(guideOps, 300); }
   }));
   Guide.clear();
   $("#dlg").showModal();

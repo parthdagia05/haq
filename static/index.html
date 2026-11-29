@@ -54,6 +54,11 @@
   </section>
 
   <section class="panel">
+    <div class="card cases reveal" style="--i:1">
+      <div class="card-h"><span class="eyebrow">Test cases · pick one, then tap Call</span><span class="note" id="caseHint">Each is a real record in the demo database</span></div>
+      <div class="case-list" id="caseList" role="radiogroup" aria-label="Test case"></div>
+      <div class="case-detail" id="caseDetail"></div>
+    </div>
     <div class="progress reveal" style="--i:2">
       <div class="track"><div class="fill" id="fill"></div></div>
       <ol class="steps" id="steps"></ol>
@@ -76,6 +81,7 @@
 </main>
 <audio id="player"></audio>
 <script src="/static/js/guide.js"></script>
+<script src="/static/js/cases.js"></script>
 <script src="/static/js/recorder.js"></script>
 <script src="/static/js/call.js"></script>
 </body>

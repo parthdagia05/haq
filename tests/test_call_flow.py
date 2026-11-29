@@ -93,3 +93,15 @@ def test_sarvam_budget_cap(monkeypatch):
     speech._budget.update(day=None, used=0)
     assert speech.sarvam_available(spend=True) and speech.sarvam_available(spend=True)
     assert not speech.sarvam_available(spend=True)
+
+
+def test_demo_cases_from_the_test_case_panel():
+    by_name = ["कार्ड नहीं है"]
+    rajjo = call("9333000001", ["मज़दूरी का पैसा खाते में नहीं आया", *by_name, "रज्जो", "हीरालाल", "सरानी", "हाँ", "हाँ, शिकायत दर्ज कर दो"])
+    assert rajjo[-2]["card"]["stage_level"] == "bank" and rajjo[-1]["sms"] and rajjo[-1]["end"]
+    gopal = call("9333000002", ["पैसा नहीं मिला अभी", *by_name, "गोपाल", "मुन्नालाल", "हटवा", "हाँ"])
+    assert gopal[-1]["end"] and gopal[-1]["card"]["days_late"] == 0 and not gopal[-1]["sms"]
+    bhagwati = call("9333000003", ["पैसा नहीं मिला", *by_name, "भगवती", "किशनलाल", "पिपरिया", "हाँ"])
+    assert bhagwati[-1]["end"] and "paid" in bhagwati[-1]["say"][0]["en"]
+    nowork = call("9333000004", ["काम माँगा था पर काम नहीं मिला"])
+    assert any("work_demand" in f for f in nowork[-1]["flags"])

@@ -81,6 +81,7 @@ def conn() -> sqlite3.Connection:
         _conn.executescript(SCHEMA)
         if not _conn.execute("SELECT 1 FROM workers LIMIT 1").fetchone():
             _seed(_conn)
+        _ensure_demo_cases(_conn)
     return _conn
 
 
@@ -159,6 +160,36 @@ def _seed(c: sqlite3.Connection):
                   " VALUES (?,?,?,?,?,?, 'seed')",
                   (b[0], rng.choices(["wages_unpaid", "work_not_given"], [9, 1])[0], level[st], late,
                    rng.choice(["<2k", "2k-5k", ">5k"]), wk))
+    c.commit()
+
+
+def _ensure_demo_cases(c: sqlite3.Connection):
+    """Fixed test-case workers shown in the simulator's "Test cases" panel.
+    Idempotent: added on every boot if missing, so existing databases get them too."""
+    today = config.today()
+    cases = [
+        # (jobcard, name, father, village, block index, phone, muster: (work, days_ago_start, days, stage))
+        ("MP-14-007-015-003/88", ("रज्जो", "Rajjo"), ("हीरालाल", "Hiralal"), ("सरानी", "Sarani"), 7, "9876500004",
+         (("मेड़ बंधान", "Field bunding"), 50, 10, "bank_rejected")),
+        ("MP-14-002-009-001/64", ("गोपाल", "Gopal"), ("मुन्नालाल", "Munnalal"), ("हटवा", "Hatwa"), 1, "9876500005",
+         (("कुआँ निर्माण", "Well construction"), 19, 11, "fto_first_sign")),
+        ("MP-14-006-020-004/19", ("भगवती", "Bhagwati"), ("किशनलाल", "Kishanlal"), ("पिपरिया", "Pipariya"), 6, "9876500006",
+         (("पौधारोपण", "Plantation"), 70, 9, "paid")),
+    ]
+    for jc, name, father, village, bi, phone, (work, ago, days, stage) in cases:
+        if c.execute("SELECT 1 FROM workers WHERE jobcard=?", (jc,)).fetchone():
+            continue
+        b = BLOCKS[bi]
+        cur = c.execute(
+            "INSERT INTO workers (jobcard, jobcard_digits, name_hi, name_en, father_hi, father_en, village_hi,"
+            " village_en, panchayat_hi, panchayat_en, block_hi, block_en, phone) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (jc, "".join(ch for ch in jc if ch.isdigit()), name[0], name[1], father[0], father[1],
+             village[0], village[1], village[0], village[1], b[1], b[0], phone))
+        start = today - timedelta(days=ago)
+        c.execute("INSERT INTO musters (worker_id, muster_no, work_name, work_name_en, start_date, end_date,"
+                  " days_worked, wage_rate, stage) VALUES (?,?,?,?,?,?,?,?,?)",
+                  (cur.lastrowid, f"MR-DEMO-{jc[-2:]}", work[0], work[1], start.isoformat(),
+                   (start + timedelta(days=13)).isoformat(), days, config.WAGE_RATE, stage))
     c.commit()
 
 

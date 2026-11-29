@@ -54,6 +54,22 @@ docker compose up --build
 2. **Follow the orange pointer.** It sits on the exact button to click next: **Call** → **Answer** → speak (or tap the suggested Hindi reply) → **Ops** → your complaint → *Payment order signed* → **Call** again to hear HAQ read the update.
 3. Don't speak Hindi? Every turn shows a **"Say this, or tap it"** reply, so anyone can finish the call. Lost? Click **? Show me how**.
 
+## Test cases (pick one in the app, then say or tap the lines)
+
+Every case is a real record in the demo database. Each turn shows a **"Say this, or tap it"** reply.
+
+| # | Case | Say (in order) | What happens |
+|---|---|---|---|
+| 1 | **Sukhdev**, no job card | *मैंने बीस दिन पहले काम किया था, पैसा नहीं मिला* → *कार्ड नहीं है* → *सुखदेव* → *रामप्रसाद* → *गंज* → *हाँ* → *हाँ* | Found by name. ₹3,600 + delay compensation. Stuck at **state** → complaint to the Collector → **SMS** |
+| 2 | **Kamla**, says her card number | *पेमेंट नहीं आया* → *एक चार शून्य शून्य छह शून्य एक एक शून्य शून्य दो तीन एक* (or keypad `1400601100231#`) → *हाँ* → *हाँ* | Number read back digit by digit. Stuck at **Centre** → complaint via CPGRAMS → **SMS** |
+| 3 | **Rajjo**, money bounced | *मज़दूरी का पैसा खाते में नहीं आया* → *कार्ड नहीं है* → *रज्जो* → *हीरालाल* → *सरानी* → *हाँ* → *हाँ* | **Bank/Aadhaar** rejection → complaint to the block officer → **SMS** |
+| 4 | **Gopal**, not late yet | *पैसा नहीं मिला अभी* → *कार्ड नहीं है* → *गोपाल* → *मुन्नालाल* → *हटवा* → *हाँ* | Deadline not passed: HAQ gives the due date, **no complaint** |
+| 5 | **Bhagwati**, already paid | *पैसा नहीं मिला* → *कार्ड नहीं है* → *भगवती* → *किशनलाल* → *पिपरिया* → *हाँ* | **All wages paid**, nothing to file |
+| 6 | **Noisy line** | mumble twice | Asks again with a keypad menu, then **hands over to a human volunteer** with the recording |
+| 7 | **No work given** | *काम माँगा था पर काम नहीं मिला* | Explains the 15-day work guarantee → **volunteer queue** |
+
+**Follow-up:** after case 1, 2 or 3, open **Ops → Grievances**, set a new status, and call again on the same case. HAQ reads the update in Hindi.
+
 ## It never guesses about someone's money
 
 - **🔢 Read-back:** job card numbers and amounts are read back digit by digit, and nothing moves without a *हाँ* or a press of 1.

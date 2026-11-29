@@ -12,13 +12,20 @@ function callLabel(t) { $("#callLabel").textContent = t; }
 // see each other's calls, and "call again" follows up on *your* complaint.
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { return null; } }
 function freshPhone() { return "9" + String(Math.floor(1e8 + Math.random() * 9e8)); }
-S.phone = store("haq_phone") || freshPhone(); store("haq_phone", S.phone);
+// One test number per test case: switching cases always starts a fresh first call,
+// calling again on the same case gives the follow-up.
+function phones() { try { return JSON.parse(store("haq_phones") || "{}"); } catch (_) { return {}; } }
+function phoneFor(caseId, fresh = false) {
+  const m = phones(); if (fresh || !m[caseId]) { m[caseId] = freshPhone(); store("haq_phones", JSON.stringify(m)); }
+  return m[caseId];
+}
+function showPhone() { $("#myNum").textContent = S.phone.replace(/(\d{5})(\d{5})/, "$1 $2"); }
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ---------- boot ----------
 (async function boot() {
   S.cfg = await (await fetch("/api/config")).json();
-  $("#myNum").textContent = S.phone.replace(/(\d{5})(\d{5})/, "$1 $2");
+  showPhone();
   const keyed = S.cfg.stt === "sarvam";
   $("#mode").className = "chip ok";
   $("#mode").innerHTML = `<span class="dot"></span>${keyed ? "Sarvam voice" : SR ? "Free mode · browser voice" : "Use Chrome for voice"}`;
@@ -129,35 +136,29 @@ function speakLine(line) {
 
 $("#newNum").addEventListener("click", () => {
   if (S.inCall) return;
-  S.phone = freshPhone(); store("haq_phone", S.phone); S.returning = false;
-  $("#myNum").textContent = S.phone.replace(/(\d{5})(\d{5})/, "$1 $2");
+  S.phone = phoneFor(S.caseId, true); S.returning = false; showPhone();
   emptyStates(); idle(); setStep(-1); next("New number. HAQ will treat you as a first-time caller");
   Guide.restart(); guideIdle();
 });
 
 // ---------- click-by-click guide ----------
 const SAY_TIP = {
-  PROBLEM: "Say this in Hindi, or <b>click it</b>. You are playing Sukhdev, a worker who hasn't been paid.",
-  JOBCARD: "He has no job card. Say it, or <b>click it</b>.",
-  NAME: "Tell HAQ his name. Say it, or <b>click it</b>.",
-  FATHER: "His father's name. Say it, or <b>click it</b>.",
-  VILLAGE: "His village. Say it, or <b>click it</b>.",
-  PANCHAYAT: "His block. Say it, or <b>click it</b>.",
-  CONFIRM_ID: "HAQ read his details back. <b>Click yes</b> to confirm.",
-  CONFIRM_JC: "Is the number right? <b>Click yes</b>.",
-  OFFER: "See what he's owed on the right. Now <b>click this</b> so HAQ files the complaint.",
+  PROBLEM: () => `Playing <b>${esc(currentCase().title)}</b>. Say this in Hindi, or <b>click it</b>.`,
+  CONFIRM_ID: () => "HAQ read the record back. <b>Click yes</b> to confirm.",
+  CONFIRM_JC: () => "HAQ read the number back digit by digit. <b>Click yes</b>.",
+  OFFER: () => "See what's owed on the right. Now <b>click this</b> so HAQ files the complaint.",
 };
 function guideIdle() {
   const st = Guide.stage();
   if (st === "callback") Guide.point($("#btnCall"), "Step 9", "<b>Click Call</b> again: HAQ will read out the status you just set.");
   else if (st === "ops") Guide.point($("#navOps"), "Step 4", "Complaint filed! <b>Click here</b> to play the officer and update it.");
-  else Guide.point($("#btnCall"), "Step 1", "<b>Click Call</b> to give HAQ a missed call.");
+  else Guide.point($("#btnCall"), "Step 1", `Test case <b>${esc(currentCase().title)}</b> is selected (change it on the right). <b>Click Call</b> to give HAQ a missed call.`);
 }
 $("#helpBtn").addEventListener("click", () => { Guide.restart(); S.inCall ? guideSay() : S.phase === "ringing" ? guideRing() : guideIdle(); });
 function guideRing() { Guide.point($("#btnCall"), "Step 2", "HAQ is calling you back. <b>Click Answer.</b>"); }
 function guideSay() {
   if ($("#suggest").hidden) return Guide.clear();
-  Guide.point($("#suggestList .say") || $("#suggest"), "Step 3", SAY_TIP[S.state] || "Say it in Hindi, or <b>click it</b>.");
+  Guide.point($("#suggestList .say") || $("#suggest"), "Step 3", (SAY_TIP[S.state] || (() => "Say it in Hindi, or <b>click it</b>."))());
 }
 setTimeout(() => { if (!S.inCall) guideIdle(); }, 600);
 
@@ -165,7 +166,7 @@ setTimeout(() => { if (!S.inCall) guideIdle(); }, 600);
 $("#btnCall").addEventListener("click", async () => {
   if (S.phase === "ringing") return answer();
   if (S.inCall || S.phase === "missed") return;
-  S.phase = "missed"; Guide.clear();
+  S.phase = "missed"; Guide.clear(); renderCases();
   try { await Recorder.ensure(); } catch (e) { sys("Microphone blocked. You can still use the keypad or type.", true); }
   $("#transcript").innerHTML = ""; $("#detail").innerHTML = ""; S.sections = {}; setStep(-1); S.returning = false; S.state = null;
   $("#foundTag").textContent = "Listening";
@@ -195,7 +196,7 @@ function hangup(why) {
   S.inCall = false; S.phase = "idle"; ring(false); typing(false); $("#suggest").hidden = true;
   S.cancelSpeak && S.cancelSpeak(); S.cancelListen && S.cancelListen(); voice(null);
   $("#btnCall").disabled = false; $("#btnHang").disabled = true; $("#btnCall").classList.remove("ring");
-  callLabel("Call"); next("Call ended. Tap <b>Call</b> to call again");
+  callLabel("Call"); next("Call ended. Tap <b>Call</b> to call again"); setTimeout(renderCases, 0);
   if (Guide.stage() !== "done") setTimeout(guideIdle, 700);
   const cs = body().querySelector(".callstate");
   if (cs) cs.innerHTML = `Call ended · <span>${timer()}</span>`;
@@ -240,19 +241,25 @@ function bargeIn() { S.turn++; S.cancelSpeak && S.cancelSpeak(); S.cancelListen 
 
 // ---------- "say this, or tap it" ----------
 // Works for anyone: speak the line, or tap it if you can't speak Hindi or have no mic.
-const SUGGEST = {
-  PROBLEM: [["मैंने बीस दिन पहले काम किया था, अभी तक पैसा नहीं मिला", "I worked 20 days ago, still not paid"]],
-  JOBCARD: [["कार्ड नहीं है", "I don't have my job card"]],
-  NAME: [["सुखदेव", "Sukhdev (my name)"]],
-  FATHER: [["रामप्रसाद", "Ramprasad (father's name)"]],
-  VILLAGE: [["गंज", "Ganj (my village)"]],
-  PANCHAYAT: [["राजनगर", "Rajnagar (my block)"]],
-  CONFIRM_JC: [["हाँ", "Yes"], ["नहीं", "No"]],
-  CONFIRM_ID: [["हाँ", "Yes, that's me"]],
-  OFFER: [["हाँ, शिकायत दर्ज कर दो", "Yes, file the complaint"], ["नहीं", "No"]],
-};
+// The selected test case decides which replies are suggested.
+S.caseId = store("haq_case") || "sukhdev";
+S.phone = phoneFor(S.caseId);
+const currentCase = () => CASES.find((c) => c.id === S.caseId) || CASES[0];
+function renderCases() {
+  $("#caseList").innerHTML = CASES.map((c, i) => `<button class="case ${c.id === S.caseId ? "on" : ""}" role="radio" aria-checked="${c.id === S.caseId}" data-id="${c.id}" ${S.inCall || S.phase === "missed" || S.phase === "ringing" ? "disabled" : ""}><b>${i + 1}. ${esc(c.title)}</b><span>${esc(c.tag)}</span></button>`).join("");
+  const c = currentCase();
+  $("#caseDetail").innerHTML = `<dt>In database</dt><dd class="rec">${esc(c.record)}</dd><dt>Expect</dt><dd>${esc(c.expect)}</dd>`;
+  $("#caseDetail").style.animation = "none"; void $("#caseDetail").offsetWidth; $("#caseDetail").style.animation = "";
+  $("#caseList").querySelectorAll(".case").forEach((b) => b.addEventListener("click", () => {
+    if (S.inCall) return;
+    S.caseId = b.dataset.id; store("haq_case", S.caseId); S.phone = phoneFor(S.caseId); showPhone();
+    S.returning = false; renderCases(); emptyStates(); idle(); setStep(-1);
+    next(`Test case <b>${esc(currentCase().title)}</b>. Tap <b>Call</b>`);
+  }));
+}
+renderCases();
 function suggest(state) {
-  let items = SUGGEST[state];
+  let items = currentCase().say[state];
   if (state === "PROBLEM" && S.returning) items = [["नहीं, और कुछ नहीं", "No, nothing else"], ...items];
   if (!items || !S.inCall) { $("#suggest").hidden = true; return; }
   $("#suggestList").innerHTML = items.map(([hi, en]) => `<button class="say" data-t="${esc(hi)}"><span class="hi">“${esc(hi)}”</span><span class="en">${esc(en)}</span></button>`).join("");
@@ -378,6 +385,9 @@ function renderCard(c) {
         <div class="line" style="--i:3"><span class="tot">Owed <span data-to="${c.total}" data-dp="${dp}">₹0</span></span></div>
       </div>
       <h4>Where the money is stuck</h4><p style="margin:0"><span class="level ${c.stage_level}">${c.stage_level}</span> ${esc(c.stage_en)}</p>`, "Entitlement");
+  } else if (c.type === "paid") {
+    delete S.sections.identity;
+    section("entitlement", `<h4>All wages paid ✓</h4><dl class="kv"><dt>Worker</dt><dd>${esc(c.worker)} · ${esc(c.jobcard)}</dd><dt>Last work</dt><dd>${esc(c.last_work || "None")}${c.last_end ? `, closed ${c.last_end}` : ""}</dd><dt>Paid</dt><dd>${inr(c.amount)} for ${c.days} days</dd></dl><p class="note">Nothing is pending, so HAQ files no complaint. It tells her to update her bank passbook if the money isn't showing.</p>`, "All paid");
   } else if (c.type === "status") {
     section("status", `<h4>Returning caller, status read back</h4><dl class="kv"><dt>Reference</dt><dd><b>${esc(c.ref)}</b></dd><dt>Status</dt><dd>${esc(c.status)}</dd><dt>With</dt><dd>${esc(c.authority)}</dd><dt>Updated</dt><dd>${esc(c.updated)}</dd></dl>`, "Follow-up");
   } else if (c.type === "escalation") {
