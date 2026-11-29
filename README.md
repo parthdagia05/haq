@@ -10,7 +10,7 @@
 [![Hindi + Bundeli](https://img.shields.io/badge/speaks-Hindi%20%2B%20Bundeli-7c3aed?style=for-the-badge)](#one-call-start-to-finish)
 [![No keys needed](https://img.shields.io/badge/docker%20compose%20up-no%20keys%20needed-16a34a?style=for-the-badge)](#try-it-in-60-seconds)
 
-**[▶ Watch the 3-minute demo](https://youtu.be/REPLACE_WITH_VIDEO_ID)**
+**[🟢 Try it live](https://haq-ssvw.onrender.com)** · **[▶ Watch the 3-minute demo](https://youtu.be/REPLACE_WITH_VIDEO_ID)**
 
 <img src="docs/demo.gif" alt="A full HAQ call: the worker speaks Hindi, HAQ finds his record, works out ₹3,630.60 owed, files the grievance and sends an SMS" width="860">
 
@@ -43,6 +43,8 @@ The barrier isn't typing. It's literacy. So HAQ has no app, no form and no scree
 Every case also lands, anonymised, on a public **map of where the scheme is failing**, block by block.
 
 ## Try it in 60 seconds
+
+**Live:** https://haq-ssvw.onrender.com (no install). Or run it yourself:
 
 ```bash
 docker compose up --build
