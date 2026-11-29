@@ -1,11 +1,15 @@
-"""Optional Claude fallback for utterances the rule-based NLU can't resolve
+"""Optional LLM fallback for utterances the rule-based NLU can't resolve
 (heavy dialect, long rambling descriptions, names buried in a sentence).
 
-It only *extracts* structured fields. It never computes money or decides eligibility;
-that is rules.py. If ANTHROPIC_API_KEY is unset, every function returns None.
+Provider order: Claude (ANTHROPIC_API_KEY) -> Sarvam LLM (SARVAM_API_KEY, same key as
+speech, free credit) -> none. It only *extracts* structured fields. It never computes
+money or decides eligibility; that is rules.py. With no key, every call returns None.
 """
 import json
 import logging
+import re
+
+import httpx
 
 from . import config
 
@@ -43,9 +47,49 @@ def _get():
     return _client
 
 
-def extract(utterance: str, expecting: str) -> dict | None:
-    if not config.ANTHROPIC_API_KEY or not utterance.strip():
+def _prompt(utterance: str, expecting: str) -> str:
+    return (f"The helpline just asked the caller for: {expecting}.\n"
+            f"Caller said (transcript): «{utterance}»")
+
+
+def _parse_json(text: str) -> dict | None:
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    m = re.search(r"\{.*\}", text, flags=re.S)
+    if not m:
         return None
+    data = json.loads(m.group(0))
+    out = {k: data.get(k) for k in SCHEMA["properties"]}
+    out["english_gloss"] = out.get("english_gloss") or ""
+    return out
+
+
+def _extract_sarvam(utterance: str, expecting: str) -> dict | None:
+    """Sarvam's Indian-language LLM via its OpenAI-style chat endpoint."""
+    try:
+        r = httpx.post(
+            "https://api.sarvam.ai/v1/chat/completions",
+            headers={"api-subscription-key": config.SARVAM_API_KEY,
+                     "Authorization": f"Bearer {config.SARVAM_API_KEY}"},
+            json={"model": config.SARVAM_LLM_MODEL, "temperature": 0.1, "max_tokens": 400,
+                  "messages": [
+                      {"role": "system", "content": SYSTEM + " Reply with ONLY one JSON object with keys: "
+                       + ", ".join(SCHEMA["properties"]) + ". intent is one of wages_unpaid, work_not_given, "
+                       "status_check, other, or null."},
+                      {"role": "user", "content": _prompt(utterance, expecting)}]},
+            timeout=12,
+        )
+        r.raise_for_status()
+        return _parse_json(r.json()["choices"][0]["message"]["content"])
+    except Exception as e:
+        log.warning("Sarvam LLM extract failed, using rules only: %s", e)
+        return None
+
+
+def extract(utterance: str, expecting: str) -> dict | None:
+    if not utterance.strip():
+        return None
+    if not config.ANTHROPIC_API_KEY:
+        return _extract_sarvam(utterance, expecting) if config.SARVAM_API_KEY else None
     try:
         resp = _get().beta.messages.create(
             model=config.HAQ_LLM_MODEL,
@@ -55,9 +99,7 @@ def extract(utterance: str, expecting: str) -> dict | None:
             fallbacks="default",
             output_config={"effort": "low",
                            "format": {"type": "json_schema", "schema": SCHEMA}},
-            messages=[{"role": "user", "content":
-                       f"The helpline just asked the caller for: {expecting}.\n"
-                       f"Caller said (transcript): «{utterance}»"}],
+            messages=[{"role": "user", "content": _prompt(utterance, expecting)}],
         )
         if resp.stop_reason == "refusal":
             return None

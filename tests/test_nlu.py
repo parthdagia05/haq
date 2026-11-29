@@ -35,3 +35,10 @@ def test_name_matching_variants():
     assert nlu.name_similarity("मेरा नाम सुकदेव है", "सुखदेव") > 0.8
     assert nlu.name_similarity("Sukhdev", "सुखदेव") > 0.8
     assert nlu.name_similarity("कमला", "सुखदेव") < 0.5
+
+
+def test_llm_json_parsing_handles_think_tags_and_prose():
+    from app import llm
+    out = llm._parse_json('<think>hmm</think> Sure: {"intent": "wages_unpaid", "days_ago": 20, "english_gloss": "No pay"} ok')
+    assert out["intent"] == "wages_unpaid" and out["days_ago"] == 20 and out["digits"] is None
+    assert llm.extract("कुछ", "x") is None  # no keys -> rules only

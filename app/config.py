@@ -20,6 +20,7 @@ SARVAM_API_KEY = _clean(os.getenv("SARVAM_API_KEY"))
 SARVAM_STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
 SARVAM_TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", "priya")
+SARVAM_LLM_MODEL = os.getenv("SARVAM_LLM_MODEL", "sarvam-105b")
 
 ANTHROPIC_API_KEY = _clean(os.getenv("ANTHROPIC_API_KEY"))
 HAQ_LLM_MODEL = os.getenv("HAQ_LLM_MODEL", "claude-opus-5-5")
@@ -43,7 +44,7 @@ def capabilities() -> dict:
     return {
         "stt": "sarvam" if SARVAM_API_KEY else "browser",
         "tts": "sarvam" if SARVAM_API_KEY else "browser",
-        "nlu": "rules+claude" if ANTHROPIC_API_KEY else "rules",
+        "nlu": "rules+claude" if ANTHROPIC_API_KEY else ("rules+sarvam" if SARVAM_API_KEY else "rules"),
         "sarvam_key_set": bool(SARVAM_API_KEY),
         "anthropic_key_set": bool(ANTHROPIC_API_KEY),
         "district": PILOT_DISTRICT,

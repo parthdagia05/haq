@@ -69,7 +69,7 @@ No microphone? Use the phone's keypad, or *"Type instead"*.
 |---|---|---|
 | Speech in | Chrome Web Speech, `hi-IN` | **Sarvam saaras:v4**: Indian accents, code-mixing, auto language detection |
 | Voice out | Browser Hindi voice | **Sarvam bulbul:v3** |
-| Understanding | Built-in Hindi / Bundeli / Hinglish rules | + **Claude** fallback for heavy dialect |
+| Understanding | Built-in Hindi / Bundeli / Hinglish rules | + **Sarvam-105B** (same free key) or **Claude** fallback for heavy dialect |
 | Law engine | VB-G RAM G: ₹300/day, 15-day deadline, 0.05%/day compensation | same |
 
 FastAPI · SQLite · plain JS (no build step) · Docker Compose · 13 tests (`docker compose exec haq python -m pytest -q`). The conversation engine is independent of the phone line, so the same code runs behind a real Exotel or Plivo number.
