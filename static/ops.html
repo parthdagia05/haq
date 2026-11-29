@@ -14,7 +14,7 @@
 <div class="bg" aria-hidden="true"></div>
 <header class="top">
   <div class="brand"><span class="logo">हक़</span><div><b>HAQ</b><small>Operations · anonymised failure map · Chhatarpur district</small></div></div>
-  <div class="top-right"><nav class="nav"><a href="/">Call simulator</a><a class="active" href="/ops">Ops &amp; failure map</a></nav></div>
+  <div class="top-right"><button class="btn help" id="helpBtn" aria-label="Show the guide">? Show me how</button><nav class="nav"><a href="/" id="navCall">Call simulator</a><a class="active" href="/ops">Ops &amp; failure map</a></nav></div>
 </header>
 
 <div class="wrap">
@@ -74,6 +74,7 @@
   <form method="dialog" style="text-align:right;margin-top:16px"><button class="btn">Close</button></form>
 </dialog>
 
+<script src="/static/js/guide.js"></script>
 <script src="/static/js/ops.js"></script>
 <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onload="initMap()" onerror="mapOffline()"></script>
 </body>

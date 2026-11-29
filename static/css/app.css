@@ -197,7 +197,7 @@ th { font: 600 11.5px var(--sans); letter-spacing: .08em; text-transform: upperc
 @media (max-width: 640px) { .steps li { font-size: 0; } .steps li.now { font-size: 11px; } }
 
 /* ---------- transcript ---------- */
-.transcript { height: 560px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; scroll-behavior: smooth; }
+.transcript { height: clamp(280px, calc(100vh - 420px), 560px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; scroll-behavior: smooth; }
 .msg { max-width: 90%; padding: 10px 13px; border-radius: 16px; animation: msgIn .4s var(--ease) both; }
 .msg.haq { background: var(--surface-2); border: 1px solid var(--line); align-self: flex-start; border-top-left-radius: 4px; transform-origin: left top; }
 .msg.caller { background: var(--accent-soft); align-self: flex-end; border-top-right-radius: 4px; transform-origin: right top; }
@@ -271,3 +271,38 @@ dialog::backdrop { background: rgba(10,9,7,.45); backdrop-filter: blur(3px); }
 .next.pulse { animation: rise .4s var(--ease) both; }
 .btn { min-height: 38px; }
 @media (max-width: 640px) { .top-right .chip { display: none; } }
+
+/* caller number, suggestions, tutorial */
+.caller { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: var(--s3); }
+.caller-num { font: 600 15px var(--mono); }
+.link { border: 0; background: none; color: var(--accent); font: 500 13px var(--sans); cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+.suggest { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); animation: rise .4s var(--ease) both; }
+.suggest .eyebrow { margin-bottom: 8px; color: var(--accent); }
+.suggest-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.say { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: 100%; text-align: left; padding: 10px 14px; border-radius: var(--r);
+  border: 1.5px solid var(--accent); background: var(--accent-soft); color: var(--ink); cursor: pointer; font: inherit; transition: transform var(--t-fast) var(--ease), box-shadow var(--t-fast); }
+.say:hover { box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 25%, transparent); }
+.say:active { transform: scale(.97); }
+.say .hi { font: 600 15.5px var(--dev); }
+.say .en { font-size: 12px; color: var(--ink-2); }
+.help { padding: 6px 12px; min-height: 34px; }
+
+/* click-by-click guide */
+.guide-spot { position: relative; z-index: 30; outline: 3px solid var(--accent-2) !important; outline-offset: 4px; animation: spot 1.4s var(--ease) infinite !important; }
+@keyframes spot { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 60% { box-shadow: 0 0 0 14px transparent; } }
+.guide-tip { position: fixed; left: 0; top: 0; z-index: 60; max-width: 280px; display: flex; align-items: flex-start; gap: 8px; padding: 11px 34px 11px 13px;
+  background: var(--accent); color: #fff; border-radius: 12px; font: 500 14px/1.4 var(--sans); box-shadow: 0 14px 34px rgba(0,0,0,.35);
+  opacity: 0; pointer-events: none; transition: opacity .25s var(--ease); will-change: transform; }
+.guide-tip.show { opacity: 1; pointer-events: auto; animation: tipIn .45s var(--ease-spring); }
+@keyframes tipIn { from { scale: .85; } to { scale: 1; } }
+.guide-tip::before { content: ""; position: absolute; width: 12px; height: 12px; background: var(--accent); transform: rotate(45deg); }
+.guide-tip[data-side="below"]::before { top: -5px; left: calc(var(--ax) - 6px); }
+.guide-tip[data-side="above"]::before { bottom: -5px; left: calc(var(--ax) - 6px); }
+.guide-tip[data-side="right"]::before { left: -5px; top: calc(var(--ay) - 6px); }
+.guide-tip[data-side="left"]::before { right: -5px; top: calc(var(--ay) - 6px); }
+.guide-step { flex: none; font: 800 11px var(--sans); letter-spacing: .06em; background: rgba(255,255,255,.22); border-radius: 999px; padding: 3px 8px; margin-top: 1px; white-space: nowrap; }
+.guide-text b { font-weight: 700; }
+.guide-text .hi { font-family: var(--dev); }
+.guide-x { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: #fff; opacity: .75; font-size: 18px; line-height: 1; cursor: pointer; padding: 4px; }
+.guide-x:hover { opacity: 1; }
+.dlg-hint { display: flex; gap: 8px; align-items: center; background: var(--accent); color: #fff; border-radius: 10px; padding: 9px 12px; font-size: 14px; margin-bottom: 12px; animation: rise .4s var(--ease) both; }

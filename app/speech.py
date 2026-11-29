@@ -1,7 +1,9 @@
 """Speech adapters. Sarvam AI (Indian-language STT/TTS) when SARVAM_API_KEY is set;
 otherwise the browser's own Web Speech engine is used client-side and these return None."""
 import base64
+import hashlib
 import logging
+from datetime import date
 
 import httpx
 
@@ -9,11 +11,30 @@ from . import config
 
 log = logging.getLogger("haq.speech")
 SARVAM = "https://api.sarvam.ai"
+TTS_CACHE = config.DATA_DIR / "tts"
+TTS_CACHE.mkdir(exist_ok=True)
+
+# A public demo link must not drain the free credit: cap paid Sarvam requests per day.
+# Over the cap, HAQ quietly falls back to the browser's own speech.
+_budget = {"day": None, "used": 0}
+
+
+def sarvam_available(spend: bool = False) -> bool:
+    if not config.SARVAM_API_KEY:
+        return False
+    today = date.today().isoformat()
+    if _budget["day"] != today:
+        _budget.update(day=today, used=0)
+    if _budget["used"] >= config.SARVAM_DAILY_LIMIT:
+        return False
+    if spend:
+        _budget["used"] += 1
+    return True
 
 
 async def transcribe(wav: bytes, language: str = "unknown") -> dict | None:
     """-> {"text", "language", "confidence"} or None if Sarvam isn't configured / fails."""
-    if not config.SARVAM_API_KEY or not wav:
+    if not wav or not sarvam_available(spend=True):
         return None
     try:
         async with httpx.AsyncClient(timeout=30) as c:
@@ -43,7 +64,14 @@ async def transcribe(wav: bytes, language: str = "unknown") -> dict | None:
 
 
 async def synthesize(text: str, language: str = "hi-IN") -> bytes | None:
-    if not config.SARVAM_API_KEY or not text.strip():
+    if not text.strip() or not config.SARVAM_API_KEY:
+        return None
+    # HAQ's lines repeat across callers, so cache them: faster, and free after the first time.
+    key = hashlib.sha1(f"{config.SARVAM_TTS_MODEL}|{config.SARVAM_TTS_SPEAKER}|{language}|{text}".encode()).hexdigest()
+    cached = TTS_CACHE / f"{key}.wav"
+    if cached.exists():
+        return cached.read_bytes()
+    if not sarvam_available(spend=True):
         return None
     body = {
         "text": text[:2500],
@@ -64,7 +92,11 @@ async def synthesize(text: str, language: str = "hi-IN") -> bytes | None:
                                  headers={"api-subscription-key": config.SARVAM_API_KEY})
             r.raise_for_status()
             audios = r.json().get("audios") or []
-            return base64.b64decode(audios[0]) if audios else None
+            if not audios:
+                return None
+            audio = base64.b64decode(audios[0])
+            cached.write_bytes(audio)
+            return audio
     except Exception as e:
         log.warning("Sarvam TTS failed: %s", e)
         return None

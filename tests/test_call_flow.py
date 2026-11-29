@@ -61,3 +61,35 @@ def test_boots_without_keys():
     assert cfg["stt"] == "browser" and cfg["nlu"] == "rules"
     assert c.get("/").status_code == 200 and c.get("/ops").status_code == 200
     assert c.get("/api/tts", params={"text": "राम राम"}).status_code == 204
+
+
+def test_stt_outage_is_not_counted_as_misheard(monkeypatch):
+    from app import config, speech
+
+    async def down(wav, language="unknown"):
+        return None
+    monkeypatch.setattr(config, "SARVAM_API_KEY", "test-key")
+    monkeypatch.setattr(speech, "transcribe", down)
+    r = c.post("/api/call/start", json={"phone": "9000000011"}).json()
+    sid = r["session"]
+    for _ in range(3):  # three outages in a row must never escalate the caller
+        o = c.post(f"/api/call/{sid}/turn", files={"audio": ("t.wav", b"RIFF0000", "audio/wav")}).json()
+        assert o["stt_failed"] and o["state"] == "PROBLEM"
+    # client switches to browser speech; the call carries on normally
+    o = c.post(f"/api/call/{sid}/turn", data={"text": "पैसा नहीं मिला", "stt_mode": "browser"}).json()
+    assert o["state"] == "JOBCARD"
+
+
+def test_two_judges_do_not_see_each_others_calls():
+    call("9111111111", ["पैसा नहीं मिला", "नहीं है", "सुखदेव", "रामप्रसाद", "गंज", "हाँ", "हाँ"])
+    fresh = c.post("/api/call/start", json={"phone": "9222222222"}).json()
+    assert fresh["card"] is None and "फिर से स्वागत" not in fresh["say"][0]["hi"]
+
+
+def test_sarvam_budget_cap(monkeypatch):
+    from app import config, speech
+    monkeypatch.setattr(config, "SARVAM_API_KEY", "test-key")
+    monkeypatch.setattr(config, "SARVAM_DAILY_LIMIT", 2)
+    speech._budget.update(day=None, used=0)
+    assert speech.sarvam_available(spend=True) and speech.sarvam_available(spend=True)
+    assert not speech.sarvam_available(spend=True)

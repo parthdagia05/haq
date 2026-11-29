@@ -100,7 +100,8 @@ def extract(utterance: str, expecting: str) -> dict | None:
     if not utterance.strip():
         return None
     if not config.ANTHROPIC_API_KEY:
-        return _extract_sarvam(utterance, expecting) if config.SARVAM_API_KEY else None
+        from .speech import sarvam_available
+        return _extract_sarvam(utterance, expecting) if sarvam_available(spend=True) else None
     try:
         resp = _get().beta.messages.create(
             model=config.HAQ_LLM_MODEL,

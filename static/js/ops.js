@@ -9,17 +9,38 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const empty = (cols, text) => `<tr><td colspan="${cols}" class="note" style="text-align:center;padding:28px">${text}</td></tr>`;
 
 let map = null, layer = null, lastMap = null;
+let myPhone = null; try { myPhone = localStorage.getItem("haq_phone"); } catch (_) {}
+// Reset wipes everyone's demo data, so only offer it on the machine running the app.
+if (!["localhost", "127.0.0.1"].includes(location.hostname)) $("#reset").remove();
 
 // ---------- tabs with a sliding indicator ----------
 function moveInd() {
   const on = document.querySelector(".tabs button.on"); if (!on) return;
   const ind = $("#ind"); ind.style.width = on.offsetWidth + "px"; ind.style.transform = `translateX(${on.offsetLeft}px)`;
 }
+// ---------- click-by-click guide (continues from the simulator) ----------
+function guideOps() {
+  const st = Guide.stage();
+  if (st === "callback") return Guide.point($("#navCall"), "Step 8", "Status set. <b>Click here</b>, then call again as the worker.");
+  if (st !== "ops") return Guide.clear();
+  const on = document.querySelector(".tabs button.on")?.dataset.t;
+  if (on !== "grievances") return Guide.point(document.querySelector('.tabs button[data-t="grievances"]'), "Step 5", "<b>Click Grievances</b> to see the complaint HAQ filed.");
+  const row = document.querySelector("#gTable tr.mine") || document.querySelector("#gTable tr.click");
+  if (row) Guide.point(row, "Step 6", "<b>Click your complaint</b> to act as the officer.");
+}
+$("#helpBtn").addEventListener("click", () => {
+  Guide.restart();
+  Guide.stage(document.querySelector("#gTable tr.mine") ? "ops" : null);
+  if (!Guide.stage()) Guide.point($("#navCall"), "Step 1", "Start here: <b>click Call simulator</b> and make a call first.");
+  else guideOps();
+});
+
 function tab(t) {
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
   document.querySelectorAll(".pane").forEach((p) => p.classList.toggle("on", p.id === "p-" + t));
   moveInd();
   if (t === "map" && map) setTimeout(() => map.invalidateSize(), 60);
+  setTimeout(guideOps, 80);
 }
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => { history.replaceState(null, "", "#" + b.dataset.t); tab(b.dataset.t); }));
 window.addEventListener("resize", moveInd);
@@ -84,21 +105,25 @@ async function loadMap(d) {
 
 function loadGrievances(g) {
   $("#gTable").innerHTML = "<tr><th>Ref</th><th>Worker</th><th>Block</th><th>Owed + comp.</th><th>Stuck</th><th>Sent to</th><th>Status</th></tr>" +
-    (g.length ? g.map((r, i) => `<tr class="click" style="--i:${i}" data-ref="${esc(r.ref)}"><td><b>${esc(r.ref)}</b><br><span class="note">${esc(r.channel_ref)}</span></td><td>${esc(r.name_en)}<br><span class="note">${esc(r.jobcard)}</span></td><td>${esc(r.block_en)}</td><td>${inr(r.wages_owed)} + ${inr(r.compensation)}<br><span class="note">${r.days_late} days late</span></td><td><span class="level ${r.stage_level}">${r.stage_level}</span></td><td style="max-width:240px">${esc(r.authority)}<br><span class="note">${esc(r.channel)}</span></td><td><span class="pill">${esc(statusLabel(r.status))}</span></td></tr>`).join("")
+    (g.length ? g.map((r, i) => `<tr class="click${r.phone === myPhone ? " mine" : ""}" style="--i:${i}" data-ref="${esc(r.ref)}"><td><b>${esc(r.ref)}</b>${r.phone === myPhone ? ' <span class="pill" style="border-color:var(--accent);color:var(--accent)">Yours</span>' : ""}<br><span class="note">${esc(r.channel_ref)}</span></td><td>${esc(r.name_en)}<br><span class="note">${esc(r.jobcard)}</span></td><td>${esc(r.block_en)}</td><td>${inr(r.wages_owed)} + ${inr(r.compensation)}<br><span class="note">${r.days_late} days late</span></td><td><span class="level ${r.stage_level}">${r.stage_level}</span></td><td style="max-width:240px">${esc(r.authority)}<br><span class="note">${esc(r.channel)}</span></td><td><span class="pill">${esc(statusLabel(r.status))}</span></td></tr>`).join("")
       : empty(7, "No grievances yet. Make a call from the simulator."));
   document.querySelectorAll("#gTable tr.click").forEach((tr) => tr.addEventListener("click", () => openG(tr.dataset.ref)));
+  guideOps();
 }
 
 async function openG(ref) {
   const g = await (await fetch("/api/grievances/" + encodeURIComponent(ref))).json();
   $("#dlgBody").innerHTML = `<div class="card-h"><h3>${esc(g.ref)}</h3><span class="pill">${esc(statusLabel(g.status))}</span></div>
     <p class="note" style="margin-top:0">Set the officer's response. The worker hears it on their next missed call.</p>
-    <div style="display:flex;flex-wrap:wrap;gap:8px">${STATUSES.map(([k, l]) => `<button class="btn ${k === g.status ? "primary" : ""}" data-s="${k}">${l}</button>`).join("")}</div>
+    ${Guide.stage() === "ops" && !Guide.off() ? `<div class="dlg-hint"><span class="guide-step">Step 7</span><span>Pick a new status. Try <b>Payment order signed</b>.</span></div>` : ""}
+    <div style="display:flex;flex-wrap:wrap;gap:8px">${STATUSES.map(([k, l]) => `<button class="btn ${k === g.status ? "primary" : ""}${k === "fto_signed" && Guide.stage() === "ops" && !Guide.off() ? " guide-spot" : ""}" data-s="${k}">${l}</button>`).join("")}</div>
     <details style="margin-top:12px"><summary>Drafted complaint</summary><div class="draft">${esc(g.draft)}</div></details>`;
   $("#dlgBody").querySelectorAll("button[data-s]").forEach((b) => b.addEventListener("click", async () => {
     await fetch(`/api/grievances/${encodeURIComponent(ref)}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: b.dataset.s }) });
     $("#dlg").close(); refresh();
+    if (g.phone === myPhone || Guide.stage() === "ops") { Guide.stage("callback"); setTimeout(guideOps, 300); }
   }));
+  Guide.clear();
   $("#dlg").showModal();
 }
 
@@ -115,9 +140,11 @@ function loadSms(s) {
   $("#sTable").innerHTML = "<tr><th>When</th><th>To</th><th>Message</th></tr>" + (s.length ? s.map((r, i) => `<tr style="--i:${i}"><td>${esc(r.created_at.replace("T", " "))}</td><td>${esc(r.phone)}</td><td class="hi-text">${esc(r.body)}</td></tr>`).join("") : empty(3, "No SMS yet."));
 }
 
-$("#reset").addEventListener("click", async () => {
+$("#reset")?.addEventListener("click", async () => {
   if (confirm("Clear all grievances, callbacks, SMS and call-generated map points?")) { await fetch("/api/demo/reset", { method: "POST" }); refresh(); }
 });
+
+$("#dlg").addEventListener("close", () => setTimeout(guideOps, 200));
 
 // Re-render a table only when its data changed, so rows don't re-animate on every poll.
 const sig = {};

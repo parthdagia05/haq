@@ -46,7 +46,10 @@ def health():
 
 @app.get("/api/config")
 def get_config():
-    return {**config.capabilities(), "personas": PERSONAS, "today": config.today().isoformat()}
+    caps = config.capabilities()
+    if config.SARVAM_API_KEY and not speech.sarvam_available():
+        caps.update(stt="browser", tts="browser")  # daily budget used up: browser speech
+    return {**caps, "personas": PERSONAS, "today": config.today().isoformat()}
 
 
 class StartReq(BaseModel):
@@ -62,16 +65,21 @@ def start_call(req: StartReq):
 
 @app.post("/api/call/{sid}/turn")
 async def call_turn(sid: str, text: str = Form(""), dtmf: str = Form(""), confidence: float | None = Form(None),
-                    language: str | None = Form(None), audio: UploadFile | None = File(None)):
+                    language: str | None = Form(None), stt_mode: str = Form(""),
+                    audio: UploadFile | None = File(None)):
     call = dialog.SESSIONS.get(sid)
     if not call:
         raise HTTPException(404, "call not found (server restarted?). Start a new call")
     wav = await audio.read() if audio else None
     stt = None
-    if wav and not text and not dtmf:
+    if wav and not text and not dtmf and stt_mode != "browser":
         stt = await speech.transcribe(wav)
         if stt:
             text, language, confidence = stt["text"], stt["language"], None
+        elif config.SARVAM_API_KEY:
+            # Sarvam unreachable or out of daily budget: ask the client to switch to browser
+            # speech and listen again. This must not count as the caller being misheard.
+            return {"stt_failed": True, "session": sid, "state": call.state}
     out = call.turn(text=text, dtmf=dtmf, confidence=confidence, language=language, audio=wav)
     out["heard"] = text
     out["stt"] = "sarvam" if stt else ("browser" if text else None)
@@ -98,7 +106,7 @@ async def tts(text: str, lang: str = "hi-IN"):
 
 @app.get("/api/grievances")
 def list_grievances():
-    return db.q("SELECT g.ref, g.channel_ref, g.block_en, g.stage, g.stage_level, g.authority, g.channel, "
+    return db.q("SELECT g.ref, g.channel_ref, g.phone, g.block_en, g.stage, g.stage_level, g.authority, g.channel, "
                 "g.wages_owed, g.compensation, g.days_late, g.status, g.created_at, g.updated_at, "
                 "w.name_en, w.jobcard FROM grievances g JOIN workers w ON w.id=g.worker_id ORDER BY g.id DESC")
 

@@ -48,12 +48,9 @@ Every case also lands, anonymised, on a public **map of where the scheme is fail
 docker compose up --build
 ```
 
-1. Open **http://localhost:8000** in **Chrome**. Allow the microphone.
-2. Tap **Call**, then **Answer**.
-3. Say: *"बीस दिन पहले काम किया, पैसा नहीं मिला"* → *"कार्ड नहीं है"* → *"सुखदेव"* → *"रामप्रसाद"* → *"गंज"* → *"हाँ"* → *"हाँ"*
-4. Open **http://localhost:8000/ops**, set the grievance to *Payment order signed*, and call again. HAQ reads the update back in Hindi.
-
-No microphone? Use the phone's keypad, or *"Type instead"*.
+1. Open **http://localhost:8000** (Chrome is best) and allow the microphone.
+2. **Follow the orange pointer.** It sits on the exact button to click next: **Call** → **Answer** → speak (or tap the suggested Hindi reply) → **Ops** → your complaint → *Payment order signed* → **Call** again to hear HAQ read the update.
+3. Don't speak Hindi? Every turn shows a **"Say this, or tap it"** reply, so anyone can finish the call. Lost? Click **? Show me how**.
 
 ## It never guesses about someone's money
 

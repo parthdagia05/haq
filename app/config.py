@@ -21,6 +21,7 @@ SARVAM_STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
 SARVAM_TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", "priya")
 SARVAM_LLM_MODEL = os.getenv("SARVAM_LLM_MODEL", "sarvam-105b")
+SARVAM_DAILY_LIMIT = int(os.getenv("HAQ_SARVAM_DAILY_LIMIT", "1500"))  # paid requests/day on a public link
 
 ANTHROPIC_API_KEY = _clean(os.getenv("ANTHROPIC_API_KEY"))
 HAQ_LLM_MODEL = os.getenv("HAQ_LLM_MODEL", "claude-opus-5-5")

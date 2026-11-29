@@ -13,14 +13,15 @@
 <div class="bg" aria-hidden="true"></div>
 <header class="top">
   <div class="brand"><span class="logo">हक़</span><div><b>HAQ</b><small>Missed-call voice line for wage rights · VB-G RAM G · Chhatarpur pilot</small></div></div>
-  <div class="top-right"><span class="chip" id="mode"><span class="dot"></span>Loading</span><nav class="nav"><a class="active" href="/">Call simulator</a><a href="/ops">Ops &amp; failure map</a></nav></div>
+  <div class="top-right"><span class="chip" id="mode"><span class="dot"></span>Loading</span><button class="btn help" id="helpBtn" aria-label="Show the guide">? Show me how</button><nav class="nav"><a class="active" href="/">Call simulator</a><a href="/ops" id="navOps">Ops &amp; failure map</a></nav></div>
 </header>
 
 <main class="layout">
   <section class="phone-col reveal" style="--i:0">
-    <div class="field">
-      <label class="eyebrow" for="persona">Calling as</label>
-      <select id="persona"></select>
+    <div class="caller">
+      <span class="eyebrow">Your test phone</span>
+      <span class="caller-num" id="myNum">…</span>
+      <button class="link" id="newNum" title="Use a fresh number (HAQ forgets your earlier calls)">New number</button>
     </div>
     <div class="phone-stage" id="stage">
       <div class="phone">
@@ -61,6 +62,10 @@
       <div class="card reveal" style="--i:3">
         <div class="card-h"><span class="eyebrow">Live call</span><label class="toggle"><input type="checkbox" id="showEn" checked> English gloss</label></div>
         <div class="transcript" id="transcript"></div>
+        <div class="suggest" id="suggest" hidden>
+          <div class="eyebrow">Your turn: say this, or tap it</div>
+          <div class="suggest-list" id="suggestList"></div>
+        </div>
       </div>
       <div class="card reveal" style="--i:4">
         <div class="card-h"><span class="eyebrow">What HAQ found</span><span class="pill" id="foundTag">Waiting for a call</span></div>
@@ -70,6 +75,7 @@
   </section>
 </main>
 <audio id="player"></audio>
+<script src="/static/js/guide.js"></script>
 <script src="/static/js/recorder.js"></script>
 <script src="/static/js/call.js"></script>
 </body>

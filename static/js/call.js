@@ -1,6 +1,6 @@
 // HAQ call simulator: a feature phone in the browser driving the real dialog engine.
 const $ = (s) => document.querySelector(s);
-const S = { cfg: null, sid: null, expect: "speech", inCall: false, phase: "idle", keyBuf: "", t0: 0,
+const S = { turn: 0, cfg: null, sid: null, expect: "speech", inCall: false, phase: "idle", keyBuf: "", t0: 0,
             cancelSpeak: null, cancelListen: null, turnSent: false, sections: {} };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const STEPS = ["Describe", "Identify", "Confirm", "Lookup", "File", "SMS"];
@@ -8,12 +8,17 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const inr = (n, dp) => "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: dp ?? (n % 1 ? 2 : 0), maximumFractionDigits: 2 });
 function next(html) { const n = $("#next"); n.innerHTML = html; n.classList.remove("pulse"); void n.offsetWidth; n.classList.add("pulse"); }
 function callLabel(t) { $("#callLabel").textContent = t; }
+// Every browser gets its own test phone number, so judges testing at the same time never
+// see each other's calls, and "call again" follows up on *your* complaint.
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { return null; } }
+function freshPhone() { return "9" + String(Math.floor(1e8 + Math.random() * 9e8)); }
+S.phone = store("haq_phone") || freshPhone(); store("haq_phone", S.phone);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ---------- boot ----------
 (async function boot() {
   S.cfg = await (await fetch("/api/config")).json();
-  S.cfg.personas.forEach((p) => $("#persona").insertAdjacentHTML("beforeend", `<option value="${p.phone}">${esc(p.label)}</option>`));
+  $("#myNum").textContent = S.phone.replace(/(\d{5})(\d{5})/, "$1 $2");
   const keyed = S.cfg.stt === "sarvam";
   $("#mode").className = "chip ok";
   $("#mode").innerHTML = `<span class="dot"></span>${keyed ? "Sarvam voice" : SR ? "Free mode · browser voice" : "Use Chrome for voice"}`;
@@ -106,6 +111,8 @@ function speakLine(line) {
         if (r.status === 200) {
           const a = $("#player"); a.src = URL.createObjectURL(await r.blob());
           a.onended = fin; a.onerror = fin; S.cancelSpeak = () => { a.pause(); fin(); };
+          a.onloadedmetadata = () => setTimeout(fin, (isFinite(a.duration) ? a.duration * 1000 : 8000) + 1500);
+          setTimeout(fin, 4000 + line.hi.length * 180); // never let a stalled player freeze the call
           await a.play(); return;
         }
       } catch (_) { /* fall back to the browser voice */ }
@@ -120,41 +127,76 @@ function speakLine(line) {
   });
 }
 
+$("#newNum").addEventListener("click", () => {
+  if (S.inCall) return;
+  S.phone = freshPhone(); store("haq_phone", S.phone); S.returning = false;
+  $("#myNum").textContent = S.phone.replace(/(\d{5})(\d{5})/, "$1 $2");
+  emptyStates(); idle(); setStep(-1); next("New number. HAQ will treat you as a first-time caller");
+  Guide.restart(); guideIdle();
+});
+
+// ---------- click-by-click guide ----------
+const SAY_TIP = {
+  PROBLEM: "Say this in Hindi, or <b>click it</b>. You are playing Sukhdev, a worker who hasn't been paid.",
+  JOBCARD: "He has no job card. Say it, or <b>click it</b>.",
+  NAME: "Tell HAQ his name. Say it, or <b>click it</b>.",
+  FATHER: "His father's name. Say it, or <b>click it</b>.",
+  VILLAGE: "His village. Say it, or <b>click it</b>.",
+  PANCHAYAT: "His block. Say it, or <b>click it</b>.",
+  CONFIRM_ID: "HAQ read his details back. <b>Click yes</b> to confirm.",
+  CONFIRM_JC: "Is the number right? <b>Click yes</b>.",
+  OFFER: "See what he's owed on the right. Now <b>click this</b> so HAQ files the complaint.",
+};
+function guideIdle() {
+  const st = Guide.stage();
+  if (st === "callback") Guide.point($("#btnCall"), "Step 9", "<b>Click Call</b> again: HAQ will read out the status you just set.");
+  else if (st === "ops") Guide.point($("#navOps"), "Step 4", "Complaint filed! <b>Click here</b> to play the officer and update it.");
+  else Guide.point($("#btnCall"), "Step 1", "<b>Click Call</b> to give HAQ a missed call.");
+}
+$("#helpBtn").addEventListener("click", () => { Guide.restart(); S.inCall ? guideSay() : S.phase === "ringing" ? guideRing() : guideIdle(); });
+function guideRing() { Guide.point($("#btnCall"), "Step 2", "HAQ is calling you back. <b>Click Answer.</b>"); }
+function guideSay() {
+  if ($("#suggest").hidden) return Guide.clear();
+  Guide.point($("#suggestList .say") || $("#suggest"), "Step 3", SAY_TIP[S.state] || "Say it in Hindi, or <b>click it</b>.");
+}
+setTimeout(() => { if (!S.inCall) guideIdle(); }, 600);
+
 // ---------- call lifecycle ----------
 $("#btnCall").addEventListener("click", async () => {
   if (S.phase === "ringing") return answer();
   if (S.inCall || S.phase === "missed") return;
-  S.phase = "missed";
+  S.phase = "missed"; Guide.clear();
   try { await Recorder.ensure(); } catch (e) { sys("Microphone blocked. You can still use the keypad or type.", true); }
-  $("#transcript").innerHTML = ""; $("#detail").innerHTML = ""; S.sections = {}; setStep(-1);
+  $("#transcript").innerHTML = ""; $("#detail").innerHTML = ""; S.sections = {}; setStep(-1); S.returning = false; S.state = null;
   $("#foundTag").textContent = "Listening";
   view(`<div class="center-view"><div class="eyebrow" style="color:inherit;opacity:.7">Calling</div><div class="who">HAQ</div><div class="num">1800 XXX 4242</div></div>`);
-  sys(`Missed call from ${$("#persona").value}. HAQ cuts it, so the caller pays nothing.`);
+  sys(`Missed call from ${S.phone}. HAQ cuts it, so the caller pays nothing.`);
   next("Missed call sent. HAQ will call back.");
   tone([425], 900);
   setTimeout(() => {
     view(`<div class="center-view ring"><div class="icon">📞</div><div class="who">HAQ</div><div>is calling you back</div><div class="hint" style="margin-top:14px">Tap Answer</div></div>`);
     sys("HAQ calls back within seconds. The call is free for the worker.");
     S.phase = "ringing"; $("#btnCall").classList.add("ring"); ring(true);
-    callLabel("Answer"); next("HAQ is calling. Tap <b>Answer</b>");
+    callLabel("Answer"); next("HAQ is calling. Tap <b>Answer</b>"); guideRing();
   }, 1400);
 });
 
 async function answer() {
   ring(false); $("#btnCall").classList.remove("ring"); $("#btnCall").disabled = true; $("#btnHang").disabled = false;
-  S.phase = "call"; S.inCall = true; S.t0 = Date.now(); callLabel("Call"); next("On call. Listen, then speak");
+  S.phase = "call"; S.inCall = true; S.t0 = Date.now(); callLabel("Call"); next("On call. Listen, then speak"); Guide.clear();
   view(`<div class="callstate"><span class="live"></span>HAQ · <span class="t">00:00</span></div>`);
   typing(true);
-  const r = await fetch("/api/call/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: $("#persona").value }) });
+  const r = await fetch("/api/call/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: S.phone }) });
   handle(await r.json());
 }
 
 $("#btnHang").addEventListener("click", () => hangup("You hung up"));
 function hangup(why) {
-  S.inCall = false; S.phase = "idle"; ring(false); typing(false);
+  S.inCall = false; S.phase = "idle"; ring(false); typing(false); $("#suggest").hidden = true;
   S.cancelSpeak && S.cancelSpeak(); S.cancelListen && S.cancelListen(); voice(null);
   $("#btnCall").disabled = false; $("#btnHang").disabled = true; $("#btnCall").classList.remove("ring");
   callLabel("Call"); next("Call ended. Tap <b>Call</b> to call again");
+  if (Guide.stage() !== "done") setTimeout(guideIdle, 700);
   const cs = body().querySelector(".callstate");
   if (cs) cs.innerHTML = `Call ended · <span>${timer()}</span>`;
   sys(why);
@@ -162,18 +204,27 @@ function hangup(why) {
 
 async function handle(r) {
   if (!S.inCall) return;
+  const my = ++S.turn;
+  S.turnSent = false;
   typing(false);
   S.sid = r.session; S.expect = r.expect; S.keyBuf = "";
   setStep(r.step);
   if (r.flags?.some((f) => f.startsWith("retry"))) sys("Not understood. Asking again with a keypad option.", true);
   for (const l of r.say) addMsg("haq", l.hi, l.en);
   if (r.card) renderCard(r.card);
+  if (r.card?.type === "status") S.returning = true;
+  S.state = r.state;
+  if (!r.end) { suggest(r.state); guideSay(); } // reply options right away; tapping interrupts HAQ
+  else Guide.clear();
+  if (r.grievance) Guide.stage("ops");
+  if (r.card?.type === "status" && Guide.stage() === "callback") { Guide.stage("done"); setTimeout(() => Guide.point($("#detail"), "Done", "That's the update you set as the officer, read back in Hindi. That's the full loop!"), 400); }
   if (r.grievance) renderGrievance(r.grievance);
   for (const f of r.flags || []) if (f.startsWith("escalated")) sys("Flagged for a human volunteer. Recording kept, no guessing.", true);
-  for (const l of r.say) { if (!S.inCall) return; await speakLine(l); }
+  for (const l of r.say) { if (!S.inCall || my !== S.turn) return; await speakLine(l); }
+  if (my !== S.turn) return;
   voice(null);
   if (r.sms) showSms(r.sms);
-  if (r.end) { setStep(r.grievance ? STEPS.length : r.step); setTimeout(() => S.inCall && hangup("HAQ ended the call"), 600); return; }
+  if (r.end) { $("#suggest").hidden = true; setStep(r.grievance ? STEPS.length : r.step); setTimeout(() => S.inCall && hangup("HAQ ended the call"), 600); return; }
   listen();
 }
 
@@ -184,10 +235,39 @@ function showSms(text) {
   sys("Hindi SMS sent with the reference number, so anyone nearby can help.");
 }
 
+// Interrupt HAQ mid-sentence (tap or keypad), like talking over someone on a real call.
+function bargeIn() { S.turn++; S.cancelSpeak && S.cancelSpeak(); S.cancelListen && S.cancelListen(); voice(null); }
+
+// ---------- "say this, or tap it" ----------
+// Works for anyone: speak the line, or tap it if you can't speak Hindi or have no mic.
+const SUGGEST = {
+  PROBLEM: [["मैंने बीस दिन पहले काम किया था, अभी तक पैसा नहीं मिला", "I worked 20 days ago, still not paid"]],
+  JOBCARD: [["कार्ड नहीं है", "I don't have my job card"]],
+  NAME: [["सुखदेव", "Sukhdev (my name)"]],
+  FATHER: [["रामप्रसाद", "Ramprasad (father's name)"]],
+  VILLAGE: [["गंज", "Ganj (my village)"]],
+  PANCHAYAT: [["राजनगर", "Rajnagar (my block)"]],
+  CONFIRM_JC: [["हाँ", "Yes"], ["नहीं", "No"]],
+  CONFIRM_ID: [["हाँ", "Yes, that's me"]],
+  OFFER: [["हाँ, शिकायत दर्ज कर दो", "Yes, file the complaint"], ["नहीं", "No"]],
+};
+function suggest(state) {
+  let items = SUGGEST[state];
+  if (state === "PROBLEM" && S.returning) items = [["नहीं, और कुछ नहीं", "No, nothing else"], ...items];
+  if (!items || !S.inCall) { $("#suggest").hidden = true; return; }
+  $("#suggestList").innerHTML = items.map(([hi, en]) => `<button class="say" data-t="${esc(hi)}"><span class="hi">“${esc(hi)}”</span><span class="en">${esc(en)}</span></button>`).join("");
+  $("#suggestList").querySelectorAll(".say").forEach((b) => b.addEventListener("click", () => {
+    if (!S.inCall || S.turnSent) return;
+    bargeIn(); caption("🗣 " + b.dataset.t, true); sendTurn({ text: b.dataset.t, tapped: true });
+  }));
+  $("#suggest").hidden = false;
+}
+
 // ---------- listening ----------
 const HINT = { yesno: "हाँ / नहीं बोलिए, या 1 / 2", digits: "नंबर बोलिए, या बटन और #", menu: "बोलिए, या 1 / 2 / 3 दबाइए", speech: "अपनी बोली में बोलिए" };
 function listen() {
   if (!S.inCall) return;
+  suggest(S.state);
   S.turnSent = false; S.keyBuf = "";
   voice("listening", "Listening", HINT[S.expect] || HINT.speech);
   next({ yesno: "Say <b>हाँ</b> or <b>नहीं</b>, or press <b>1</b> / <b>2</b>", digits: "Say the number, or type it and press <b>#</b>", menu: "Speak, or press <b>1</b>, <b>2</b> or <b>3</b>" }[S.expect] || "Your turn. Speak in Hindi");
@@ -217,17 +297,27 @@ function listen() {
   try { rec.start(); } catch (_) {}
 }
 
-async function sendTurn({ text = "", dtmf = "", confidence = null, blob = null }) {
+async function sendTurn({ text = "", dtmf = "", confidence = null, blob = null, tapped = false }) {
   if (!S.inCall || !S.sid) return;
-  S.turnSent = true; S.cancelListen = null; voice(null);
+  S.turnSent = true; S.cancelListen = null; voice(null); $("#suggest").hidden = true;
   const fd = new FormData();
   fd.append("text", text); fd.append("dtmf", dtmf);
   if (confidence > 0) fd.append("confidence", confidence);
   if (blob) fd.append("audio", blob, "turn.wav");
+  if (S.cfg.stt !== "sarvam") fd.append("stt_mode", "browser");
   if (dtmf) { addMsg("caller", `⌨ ${dtmf}`, "Keypad (DTMF)"); caption(`⌨ ${dtmf}`, true); }
-  else if (text) addMsg("caller", text, "", `${SR && S.cfg.stt !== "sarvam" ? "browser speech" : "typed"}${confidence ? " · confidence " + Number(confidence).toFixed(2) : ""}`);
+  else if (text) addMsg("caller", text, "", `${tapped ? "tapped suggestion" : SR && S.cfg.stt !== "sarvam" ? "browser speech" : "typed"}${confidence ? " · confidence " + Number(confidence).toFixed(2) : ""}`);
   typing(true);
-  const r = await (await fetch(`/api/call/${S.sid}/turn`, { method: "POST", body: fd })).json();
+  let r;
+  try { r = await (await fetch(`/api/call/${S.sid}/turn`, { method: "POST", body: fd })).json(); }
+  catch (_) { typing(false); sys("Network hiccup. Listening again.", true); S.turnSent = false; return listen(); }
+  if (r.stt_failed) {
+    // Cloud speech is down or out of credit: switch to the browser's speech, never count it as "misheard".
+    typing(false); S.cfg.stt = "browser";
+    sys(SR ? "Cloud speech unavailable. Switched to browser speech, please say it again." : "Speech unavailable in this browser. Tap a suggestion or use the keypad.", true);
+    return listen();
+  }
+  if (r.detail) { typing(false); sys("This call expired. Tap Call to start again.", true); return hangup("Call reset"); }
   if (!dtmf && !text) {
     if (r.heard) { addMsg("caller", r.heard, "", r.stt || ""); caption("🗣 " + r.heard, true); typing(true); }
     else sys("Silence, nothing recognised", true);
@@ -241,15 +331,15 @@ document.querySelectorAll("#keypad button").forEach((b) => b.addEventListener("c
   b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 160);
   if (!S.inCall || S.turnSent) return;
   const single = S.expect === "yesno" || S.expect === "menu" || (S.expect === "speech" && !S.keyBuf && "123".includes(k));
-  if (single && k !== "#" && k !== "*") { S.cancelListen && S.cancelListen(); return sendTurn({ dtmf: k }); }
-  if (k === "#") { if (S.keyBuf) { S.cancelListen && S.cancelListen(); return sendTurn({ dtmf: S.keyBuf }); } return; }
+  if (single && k !== "#" && k !== "*") { bargeIn(); return sendTurn({ dtmf: k }); }
+  if (k === "#") { if (S.keyBuf) { bargeIn(); return sendTurn({ dtmf: S.keyBuf }); } return; }
   if (k === "*") { S.keyBuf = ""; return; }
   S.keyBuf += k; voice("listening", `⌨ ${S.keyBuf}`, "अंत में # दबाइए");
 }));
 
 $("#typedForm").addEventListener("submit", (e) => {
   e.preventDefault(); const v = $("#typedInput").value.trim(); if (!v || !S.inCall) return;
-  $("#typedInput").value = ""; S.cancelListen && S.cancelListen(); caption("🗣 " + v, true); sendTurn({ text: v });
+  $("#typedInput").value = ""; bargeIn(); caption("🗣 " + v, true); sendTurn({ text: v });
 });
 
 // ---------- findings ----------
