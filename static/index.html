@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HAQ · Call simulator</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23d9480f'/><text x='50' y='68' font-size='52' text-anchor='middle' fill='white'>हक़</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<header class="top">
+  <div class="brand"><span class="logo">हक़</span><div><b>HAQ</b><small>Missed-call voice line for wage rights · VB-G RAM G · Chhatarpur pilot</small></div></div>
+  <div class="top-right"><span class="chip" id="mode"><span class="dot"></span>Loading</span><nav class="nav"><a class="active" href="/">Call simulator</a><a href="/ops">Ops &amp; failure map</a></nav></div>
+</header>
+
+<main class="layout">
+  <section class="phone-col reveal" style="--i:0">
+    <div class="field">
+      <label class="eyebrow" for="persona">Calling as</label>
+      <select id="persona"></select>
+    </div>
+    <div class="phone-stage" id="stage">
+      <div class="phone">
+        <div class="speaker"></div>
+        <div class="screen">
+          <div class="statusbar"><span>▮▮▮▯ Jio</span><span id="clock">--:--</span><span>▰▰▰</span></div>
+          <div class="screen-body" id="screenBody"></div>
+          <div class="voice" id="voice" aria-live="polite">
+            <div class="bars"><i style="--n:0"></i><i style="--n:1"></i><i style="--n:2"></i><i style="--n:3"></i><i style="--n:4"></i><i style="--n:5"></i><i style="--n:6"></i></div>
+            <span class="vlabel" id="vlabel"></span>
+          </div>
+        </div>
+        <div class="softkeys">
+          <button class="call green" id="btnCall"><span aria-hidden="true">📞</span><span id="callLabel">Call</span></button>
+          <button class="call red" id="btnHang"><span aria-hidden="true">✕</span>End</button>
+        </div>
+        <div class="keypad" id="keypad">
+          <button data-k="1">1<small>हाँ</small></button><button data-k="2">2<small>नहीं</small></button><button data-k="3">3</button>
+          <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+          <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+          <button data-k="*">*</button><button data-k="0">0</button><button data-k="#">#</button>
+        </div>
+      </div>
+    </div>
+    <p class="next" id="next">Tap <b>Call</b> to give HAQ a missed call</p>
+    <details class="typed">
+      <summary>No microphone? Type instead</summary>
+      <form id="typedForm"><input id="typedInput" placeholder="मैंने काम किया, पैसा नहीं मिला" autocomplete="off"><button class="btn primary">Send</button></form>
+    </details>
+  </section>
+
+  <section class="panel">
+    <div class="progress reveal" style="--i:2">
+      <div class="track"><div class="fill" id="fill"></div></div>
+      <ol class="steps" id="steps"></ol>
+    </div>
+    <div class="grid2">
+      <div class="card reveal" style="--i:3">
+        <div class="card-h"><span class="eyebrow">Live call</span><label class="toggle"><input type="checkbox" id="showEn" checked> English gloss</label></div>
+        <div class="transcript" id="transcript"></div>
+      </div>
+      <div class="card reveal" style="--i:4">
+        <div class="card-h"><span class="eyebrow">What HAQ found</span><span class="pill" id="foundTag">Waiting for a call</span></div>
+        <div class="detail" id="detail"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<audio id="player"></audio>
+<script src="/static/js/recorder.js"></script>
+<script src="/static/js/call.js"></script>
+</body>
+</html>

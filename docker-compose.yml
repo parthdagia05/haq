@@ -1,0 +1,15 @@
+services:
+  haq:
+    build: .
+    image: haq-voice:latest
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false   # app starts and works with no .env and no keys
+    volumes:
+      - haq-data:/data
+    restart: unless-stopped
+
+volumes:
+  haq-data:

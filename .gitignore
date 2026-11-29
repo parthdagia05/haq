@@ -1,0 +1,12 @@
+.env
+__pycache__/
+*.pyc
+data/*.db
+data/recordings/
+.pytest_cache/
+.venv/
+.DS_Store
+# local-only files
+deck/
+docs/VIDEO_SCRIPT.md
+static/story.html

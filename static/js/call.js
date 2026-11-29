@@ -1,0 +1,304 @@
+// HAQ call simulator: a feature phone in the browser driving the real dialog engine.
+const $ = (s) => document.querySelector(s);
+const S = { cfg: null, sid: null, expect: "speech", inCall: false, phase: "idle", keyBuf: "", t0: 0,
+            cancelSpeak: null, cancelListen: null, turnSent: false, sections: {} };
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const STEPS = ["Describe", "Identify", "Confirm", "Lookup", "File", "SMS"];
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const inr = (n, dp) => "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: dp ?? (n % 1 ? 2 : 0), maximumFractionDigits: 2 });
+function next(html) { const n = $("#next"); n.innerHTML = html; n.classList.remove("pulse"); void n.offsetWidth; n.classList.add("pulse"); }
+function callLabel(t) { $("#callLabel").textContent = t; }
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- boot ----------
+(async function boot() {
+  S.cfg = await (await fetch("/api/config")).json();
+  S.cfg.personas.forEach((p) => $("#persona").insertAdjacentHTML("beforeend", `<option value="${p.phone}">${esc(p.label)}</option>`));
+  const keyed = S.cfg.stt === "sarvam";
+  $("#mode").className = "chip ok";
+  $("#mode").innerHTML = `<span class="dot"></span>${keyed ? "Sarvam voice" : SR ? "Free mode · browser voice" : "Use Chrome for voice"}`;
+  $("#steps").innerHTML = STEPS.map((s) => `<li><span class="dot"></span>${s}</li>`).join("");
+  $("#btnHang").disabled = true;
+  idle(); emptyStates();
+  const tick = () => { $("#clock").textContent = new Date().toTimeString().slice(0, 5); }; tick(); setInterval(tick, 1000);
+  if ("speechSynthesis" in window) speechSynthesis.getVoices();
+})();
+
+// ---------- views ----------
+const body = () => $("#screenBody");
+function view(html) { body().innerHTML = `<div class="view">${html}</div>`; }
+function idle() {
+  view(`<div class="center-view"><div class="big">HAQ</div><div class="num">1800 XXX 4242</div><div class="hint">Give a missed call.<br>HAQ calls you back for free.</div></div>`);
+}
+function emptyStates() {
+  $("#transcript").innerHTML = `<div class="empty"><div class="glyph">📞</div><div>Press the green button to give HAQ a missed call, then speak in Hindi or Bundeli.</div></div>`;
+  $("#detail").innerHTML = `<div class="empty" style="margin-top:60px"><div class="glyph">🔎</div><div>The lookup, the wage and compensation maths, and the filed grievance appear here.</div></div>`;
+  $("#foundTag").textContent = "Waiting for a call";
+}
+function caption(text, you = false) {
+  body().insertAdjacentHTML("beforeend", `<p class="caption ${you ? "you" : ""}">${esc(text)}</p>`);
+  body().scrollTop = 1e6;
+}
+function timer() {
+  const s = Math.floor((Date.now() - S.t0) / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+setInterval(() => { const t = document.querySelector(".callstate .t"); if (t && S.inCall) t.textContent = timer(); }, 500);
+
+// voice bar: "speaking" animates on its own; "listening" follows the real microphone level
+const bars = () => document.querySelectorAll("#voice .bars i");
+function voice(state, label = "", sub = "") {
+  const v = $("#voice");
+  v.classList.toggle("on", !!state); v.classList.toggle("speaking", state === "speaking"); v.classList.toggle("listening", state === "listening");
+  $("#vlabel").innerHTML = `${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ""}`;
+  if (state !== "listening") bars().forEach((b) => b.style.removeProperty("--lvl"));
+}
+const SHAPE = [.55, .8, 1, .9, 1, .75, .5];
+function level(rms) {
+  const l = Math.min(1, rms * 14);
+  bars().forEach((b, i) => b.style.setProperty("--lvl", Math.max(.12, l * SHAPE[i] * (0.75 + Math.random() * .5)).toFixed(2)));
+}
+
+function setStep(i) {
+  document.querySelectorAll("#steps li").forEach((li, k) => { li.className = k < i ? "done" : k === i ? "now" : ""; });
+  $("#fill").style.width = `${Math.max(0, Math.min(1, i / (STEPS.length - 1))) * 100}%`;
+}
+function clearEmpty(el) { const e = el.querySelector(".empty"); if (e) e.remove(); }
+function sys(text, warn = false) { clearEmpty($("#transcript")); $("#transcript").insertAdjacentHTML("beforeend", `<div class="sys ${warn ? "warn" : ""}">${esc(text)}</div>`); scrollT(); }
+function scrollT() { const t = $("#transcript"); t.scrollTop = t.scrollHeight; }
+function addMsg(who, hi, en, meta) {
+  clearEmpty($("#transcript")); typing(false);
+  $("#transcript").insertAdjacentHTML("beforeend",
+    `<div class="msg ${who}"><div class="hi">${esc(hi)}</div>${en ? `<div class="en">${esc(en)}</div>` : ""}${meta ? `<div class="meta">${esc(meta)}</div>` : ""}</div>`);
+  scrollT();
+}
+function typing(on) {
+  const t = $("#typing"); if (t) t.remove();
+  if (on) { $("#transcript").insertAdjacentHTML("beforeend", `<div class="msg haq typing" id="typing"><i></i><i></i><i></i></div>`); scrollT(); }
+}
+$("#showEn").addEventListener("change", (e) => $("#transcript").classList.toggle("hide-en", !e.target.checked));
+
+// ---------- audio: ring tones + speech ----------
+let actx;
+function tone(freqs, ms, gain = 0.06) {
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  const g = actx.createGain(); g.gain.value = gain; g.connect(actx.destination);
+  const os = freqs.map((f) => { const o = actx.createOscillator(); o.frequency.value = f; o.connect(g); o.start(); return o; });
+  setTimeout(() => os.forEach((o) => o.stop()), ms);
+}
+let ringTimer;
+function ring(on) {
+  clearInterval(ringTimer);
+  $("#stage").classList.toggle("ringing", on);
+  if (on) { const r = () => { tone([400, 450], 400); setTimeout(() => tone([400, 450], 400), 600); }; r(); ringTimer = setInterval(r, 2200); }
+}
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  return vs.find((v) => v.lang === "hi-IN" && /google/i.test(v.name)) || vs.find((v) => v.lang && v.lang.startsWith("hi")) || null;
+}
+function speakLine(line) {
+  return new Promise(async (resolve) => {
+    let done = false; const fin = () => { if (!done) { done = true; S.cancelSpeak = null; resolve(); } };
+    caption(line.hi); next("HAQ is speaking"); voice("speaking", "HAQ is speaking", line.slow ? "धीरे बोल रहा है" : "");
+    if (S.cfg.tts === "sarvam") {
+      try {
+        const r = await fetch("/api/tts?text=" + encodeURIComponent(line.hi));
+        if (r.status === 200) {
+          const a = $("#player"); a.src = URL.createObjectURL(await r.blob());
+          a.onended = fin; a.onerror = fin; S.cancelSpeak = () => { a.pause(); fin(); };
+          await a.play(); return;
+        }
+      } catch (_) { /* fall back to the browser voice */ }
+    }
+    if (!("speechSynthesis" in window)) { setTimeout(fin, 1200); return; }
+    const u = new SpeechSynthesisUtterance(line.hi);
+    u.lang = "hi-IN"; const v = pickVoice(); if (v) u.voice = v;
+    u.rate = line.slow ? 0.78 : 0.92; u.onend = fin; u.onerror = fin;
+    S.cancelSpeak = () => { speechSynthesis.cancel(); fin(); };
+    speechSynthesis.speak(u);
+    setTimeout(fin, 2500 + line.hi.length * 140); // safety net: some browsers never fire onend
+  });
+}
+
+// ---------- call lifecycle ----------
+$("#btnCall").addEventListener("click", async () => {
+  if (S.phase === "ringing") return answer();
+  if (S.inCall || S.phase === "missed") return;
+  S.phase = "missed";
+  try { await Recorder.ensure(); } catch (e) { sys("Microphone blocked. You can still use the keypad or type.", true); }
+  $("#transcript").innerHTML = ""; $("#detail").innerHTML = ""; S.sections = {}; setStep(-1);
+  $("#foundTag").textContent = "Listening";
+  view(`<div class="center-view"><div class="eyebrow" style="color:inherit;opacity:.7">Calling</div><div class="who">HAQ</div><div class="num">1800 XXX 4242</div></div>`);
+  sys(`Missed call from ${$("#persona").value}. HAQ cuts it, so the caller pays nothing.`);
+  next("Missed call sent. HAQ will call back.");
+  tone([425], 900);
+  setTimeout(() => {
+    view(`<div class="center-view ring"><div class="icon">📞</div><div class="who">HAQ</div><div>is calling you back</div><div class="hint" style="margin-top:14px">Tap Answer</div></div>`);
+    sys("HAQ calls back within seconds. The call is free for the worker.");
+    S.phase = "ringing"; $("#btnCall").classList.add("ring"); ring(true);
+    callLabel("Answer"); next("HAQ is calling. Tap <b>Answer</b>");
+  }, 1400);
+});
+
+async function answer() {
+  ring(false); $("#btnCall").classList.remove("ring"); $("#btnCall").disabled = true; $("#btnHang").disabled = false;
+  S.phase = "call"; S.inCall = true; S.t0 = Date.now(); callLabel("Call"); next("On call. Listen, then speak");
+  view(`<div class="callstate"><span class="live"></span>HAQ · <span class="t">00:00</span></div>`);
+  typing(true);
+  const r = await fetch("/api/call/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: $("#persona").value }) });
+  handle(await r.json());
+}
+
+$("#btnHang").addEventListener("click", () => hangup("You hung up"));
+function hangup(why) {
+  S.inCall = false; S.phase = "idle"; ring(false); typing(false);
+  S.cancelSpeak && S.cancelSpeak(); S.cancelListen && S.cancelListen(); voice(null);
+  $("#btnCall").disabled = false; $("#btnHang").disabled = true; $("#btnCall").classList.remove("ring");
+  callLabel("Call"); next("Call ended. Tap <b>Call</b> to call again");
+  const cs = body().querySelector(".callstate");
+  if (cs) cs.innerHTML = `Call ended · <span>${timer()}</span>`;
+  sys(why);
+}
+
+async function handle(r) {
+  if (!S.inCall) return;
+  typing(false);
+  S.sid = r.session; S.expect = r.expect; S.keyBuf = "";
+  setStep(r.step);
+  if (r.flags?.some((f) => f.startsWith("retry"))) sys("Not understood. Asking again with a keypad option.", true);
+  for (const l of r.say) addMsg("haq", l.hi, l.en);
+  if (r.card) renderCard(r.card);
+  if (r.grievance) renderGrievance(r.grievance);
+  for (const f of r.flags || []) if (f.startsWith("escalated")) sys("Flagged for a human volunteer. Recording kept, no guessing.", true);
+  for (const l of r.say) { if (!S.inCall) return; await speakLine(l); }
+  voice(null);
+  if (r.sms) showSms(r.sms);
+  if (r.end) { setStep(r.grievance ? STEPS.length : r.step); setTimeout(() => S.inCall && hangup("HAQ ended the call"), 600); return; }
+  listen();
+}
+
+function showSms(text) {
+  tone([880], 120); setTimeout(() => tone([1175], 160), 150);
+  body().insertAdjacentHTML("beforeend", `<div class="sms"><b>✉ SMS FROM HAQ</b>${esc(text)}</div>`);
+  body().scrollTop = 1e6;
+  sys("Hindi SMS sent with the reference number, so anyone nearby can help.");
+}
+
+// ---------- listening ----------
+const HINT = { yesno: "हाँ / नहीं बोलिए, या 1 / 2", digits: "नंबर बोलिए, या बटन और #", menu: "बोलिए, या 1 / 2 / 3 दबाइए", speech: "अपनी बोली में बोलिए" };
+function listen() {
+  if (!S.inCall) return;
+  S.turnSent = false; S.keyBuf = "";
+  voice("listening", "Listening", HINT[S.expect] || HINT.speech);
+  next({ yesno: "Say <b>हाँ</b> or <b>नहीं</b>, or press <b>1</b> / <b>2</b>", digits: "Say the number, or type it and press <b>#</b>", menu: "Speak, or press <b>1</b>, <b>2</b> or <b>3</b>" }[S.expect] || "Your turn. Speak in Hindi");
+  let finalText = "", conf = null;
+  const recP = Recorder.record({ vad: S.cfg.stt === "sarvam", maxMs: 15000, onLevel: level }).catch(() => ({ blob: null }));
+  if (S.cfg.stt === "sarvam") {
+    S.cancelListen = () => { S.turnSent = true; Recorder.stop(); };
+    recP.then(({ blob, spoke }) => { if (!S.turnSent) sendTurn({ blob: spoke ? blob : null }); });
+    return;
+  }
+  if (!SR) { voice("listening", "No speech engine here", "Use the keypad or type below"); S.cancelListen = () => Recorder.stop(); return; }
+  const rec = new SR(); rec.lang = "hi-IN"; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
+  let interimEl = null;
+  rec.onresult = (e) => {
+    const res = e.results[e.results.length - 1];
+    if (!interimEl) { body().insertAdjacentHTML("beforeend", `<p class="caption you"></p>`); interimEl = body().lastElementChild; }
+    interimEl.textContent = "🗣 " + res[0].transcript; body().scrollTop = 1e6;
+    if (res.isFinal) { finalText = res[0].transcript; conf = res[0].confidence; }
+  };
+  rec.onerror = (e) => { if (e.error === "not-allowed") sys("Microphone permission denied. Use the keypad or type.", true); };
+  rec.onend = async () => {
+    if (S.turnSent) return;
+    Recorder.stop(); const { blob } = await recP;
+    if (!S.turnSent) sendTurn({ text: finalText, confidence: conf, blob });
+  };
+  S.cancelListen = () => { S.turnSent = true; try { rec.abort(); } catch (_) {} Recorder.stop(); };
+  try { rec.start(); } catch (_) {}
+}
+
+async function sendTurn({ text = "", dtmf = "", confidence = null, blob = null }) {
+  if (!S.inCall || !S.sid) return;
+  S.turnSent = true; S.cancelListen = null; voice(null);
+  const fd = new FormData();
+  fd.append("text", text); fd.append("dtmf", dtmf);
+  if (confidence > 0) fd.append("confidence", confidence);
+  if (blob) fd.append("audio", blob, "turn.wav");
+  if (dtmf) { addMsg("caller", `⌨ ${dtmf}`, "Keypad (DTMF)"); caption(`⌨ ${dtmf}`, true); }
+  else if (text) addMsg("caller", text, "", `${SR && S.cfg.stt !== "sarvam" ? "browser speech" : "typed"}${confidence ? " · confidence " + Number(confidence).toFixed(2) : ""}`);
+  typing(true);
+  const r = await (await fetch(`/api/call/${S.sid}/turn`, { method: "POST", body: fd })).json();
+  if (!dtmf && !text) {
+    if (r.heard) { addMsg("caller", r.heard, "", r.stt || ""); caption("🗣 " + r.heard, true); typing(true); }
+    else sys("Silence, nothing recognised", true);
+  }
+  handle(r);
+}
+
+// ---------- keypad (DTMF) ----------
+document.querySelectorAll("#keypad button").forEach((b) => b.addEventListener("click", () => {
+  const k = b.dataset.k; tone([697 + Number(k || 0) * 20, 1209], 120, 0.04);
+  b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 160);
+  if (!S.inCall || S.turnSent) return;
+  const single = S.expect === "yesno" || S.expect === "menu" || (S.expect === "speech" && !S.keyBuf && "123".includes(k));
+  if (single && k !== "#" && k !== "*") { S.cancelListen && S.cancelListen(); return sendTurn({ dtmf: k }); }
+  if (k === "#") { if (S.keyBuf) { S.cancelListen && S.cancelListen(); return sendTurn({ dtmf: S.keyBuf }); } return; }
+  if (k === "*") { S.keyBuf = ""; return; }
+  S.keyBuf += k; voice("listening", `⌨ ${S.keyBuf}`, "अंत में # दबाइए");
+}));
+
+$("#typedForm").addEventListener("submit", (e) => {
+  e.preventDefault(); const v = $("#typedInput").value.trim(); if (!v || !S.inCall) return;
+  $("#typedInput").value = ""; S.cancelListen && S.cancelListen(); caption("🗣 " + v, true); sendTurn({ text: v });
+});
+
+// ---------- findings ----------
+function countUp(el) {
+  const to = Number(el.dataset.to), dp = Number(el.dataset.dp || 0);
+  if (reduced) { el.textContent = inr(to, dp); return; }
+  const t0 = performance.now(), dur = 1100;
+  const step = (t) => {
+    const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+    el.textContent = inr(to * e, dp);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function section(key, html, tag) {
+  S.sections[key] = html;
+  const order = ["status", "identity", "entitlement", "grievance", "escalation"];
+  $("#detail").innerHTML = order.filter((k) => S.sections[k]).map((k) => `<div class="section">${S.sections[k]}</div>`).join(`<hr class="divider">`);
+  $("#detail").querySelectorAll("[data-to]").forEach(countUp);
+  if (tag) $("#foundTag").textContent = tag;
+}
+function renderCard(c) {
+  if (c.type === "identity") {
+    const w = c.worker;
+    section("identity", `<h4>Found in the public scheme records</h4><dl class="kv"><dt>Name</dt><dd>${esc(w.name_en)}</dd><dt>Father</dt><dd>${esc(w.father_en)}</dd><dt>Village · Block</dt><dd>${esc(w.village_en)} · ${esc(w.block_en)}</dd><dt>Job card</dt><dd>${esc(w.jobcard)}</dd><dt>Match</dt><dd>${Math.round(c.match * 100)}%, read back for a yes or no</dd></dl>`, "Identity match");
+  } else if (c.type === "entitlement") {
+    delete S.sections.identity;
+    const dp = c.compensation % 1 ? 2 : 0;
+    section("entitlement", `<h4>Entitlement, computed by rules, not AI</h4>
+      <dl class="kv"><dt>Worker</dt><dd>${esc(c.worker)} · ${esc(c.jobcard)}</dd><dt>Work</dt><dd>${esc(c.work_en)} · ${esc(c.muster_no)}</dd>
+      <dt>Muster closed</dt><dd>${c.muster_end}</dd><dt>Due by</dt><dd>${c.due_date} (closure + ${c.deadline_days} days)</dd></dl>
+      <div class="calc">
+        <div class="line" style="--i:0">Wages&nbsp;&nbsp;${c.days_worked} days × ₹${c.wage_rate} = <b>${inr(c.wages_owed)}</b></div>
+        <div class="line" style="--i:1">Delay&nbsp;&nbsp;<b>${c.days_late} days</b> past the due date</div>
+        <div class="line" style="--i:2">Comp.&nbsp;&nbsp;${inr(c.wages_owed)} × ${c.rate_pct}% × ${c.days_late} = <b>${inr(c.compensation)}</b></div>
+        <div class="line" style="--i:3"><span class="tot">Owed <span data-to="${c.total}" data-dp="${dp}">₹0</span></span></div>
+      </div>
+      <h4>Where the money is stuck</h4><p style="margin:0"><span class="level ${c.stage_level}">${c.stage_level}</span> ${esc(c.stage_en)}</p>`, "Entitlement");
+  } else if (c.type === "status") {
+    section("status", `<h4>Returning caller, status read back</h4><dl class="kv"><dt>Reference</dt><dd><b>${esc(c.ref)}</b></dd><dt>Status</dt><dd>${esc(c.status)}</dd><dt>With</dt><dd>${esc(c.authority)}</dd><dt>Updated</dt><dd>${esc(c.updated)}</dd></dl>`, "Follow-up");
+  } else if (c.type === "escalation") {
+    section("escalation", `<h4>Routed to a human volunteer</h4><dl class="kv"><dt>Reason</dt><dd>${esc(c.reason)}</dd><dt>Recording</dt><dd>${c.recording ? `<audio controls src="/api/recordings/${esc(c.recording)}"></audio>` : "None"}</dd></dl><p class="note">Visible in the <a href="/ops#volunteers">volunteer queue</a> for a same-day callback.</p>`, "Escalated");
+  }
+}
+function renderGrievance(g) {
+  const digits = g.ref.split("").map((ch, i) => `<span style="--i:${i}">${esc(ch)}</span>`).join("");
+  section("grievance", `<div style="display:flex;justify-content:space-between;align-items:center"><h4 style="margin:0">Grievance filed</h4><span class="stamp">FILED</span></div>
+    <div class="ref">${digits}</div>
+    <dl class="kv"><dt>To</dt><dd>${esc(g.authority)}</dd><dt>Channel</dt><dd>${esc(g.channel)} · ref ${esc(g.channel_ref)}</dd></dl>
+    <details><summary>Drafted complaint</summary><div class="draft">${esc(g.draft)}</div></details>
+    <p class="note">Tracked on the <a href="/ops#grievances">ops dashboard</a>. Change its status there, then call again as the same worker to hear the update.</p>`, "Grievance filed");
+}

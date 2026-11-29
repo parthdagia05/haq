@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HAQ · Ops and failure map</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23d9480f'/><text x='50' y='68' font-size='52' text-anchor='middle' fill='white'>हक़</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<header class="top">
+  <div class="brand"><span class="logo">हक़</span><div><b>HAQ</b><small>Operations · anonymised failure map · Chhatarpur district</small></div></div>
+  <div class="top-right"><nav class="nav"><a href="/">Call simulator</a><a class="active" href="/ops">Ops &amp; failure map</a></nav></div>
+</header>
+
+<div class="wrap">
+  <div class="tiles">
+    <div class="stat reveal" style="--i:0"><div class="v" id="tCases">0</div><div class="l">Wage failures mapped</div></div>
+    <div class="stat reveal" style="--i:1"><div class="v" id="tGriev">0</div><div class="l">Grievances filed by voice</div></div>
+    <div class="stat reveal" style="--i:2"><div class="v" id="tDelay">0</div><div class="l">Median days late</div></div>
+    <div class="stat reveal" style="--i:3"><div class="v" id="tEsc">0</div><div class="l">Open volunteer callbacks</div></div>
+  </div>
+
+  <div class="tabs reveal" style="--i:4" id="tabs">
+    <span class="ind" id="ind"></span>
+    <button data-t="map">Failure map</button><button data-t="grievances">Grievances</button>
+    <button data-t="volunteers">Volunteer queue</button><button data-t="sms">SMS log</button>
+  </div>
+
+  <section class="pane" id="p-map">
+    <div class="mapgrid">
+      <div class="card">
+        <div class="card-h"><span class="eyebrow">Where payments are stuck</span><span class="pill"><span class="live-pin" style="width:8px;height:8px"></span>Live from calls</span></div>
+        <div id="map"></div>
+        <div class="legend"><span><i style="background:var(--panchayat)"></i>Panchayat</span><span><i style="background:var(--state)"></i>State</span><span><i style="background:var(--centre)"></i>Centre</span><span><i style="background:var(--bank)"></i>Bank</span><span>Size shows number of cases</span></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><span class="eyebrow">Blocks, worst first</span></div>
+        <div class="tablewrap"><table id="blockTable"></table></div>
+        <p class="note">Each call stores only block, stuck level, delay and an amount range. No name, phone or job card. Older points are synthetic seed data.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-grievances">
+    <div class="card">
+      <div class="card-h"><span class="eyebrow">Grievances filed by voice</span><button class="btn" id="reset">Reset demo data</button></div>
+      <div class="tablewrap"><table id="gTable"></table></div>
+      <p class="note">Click a row to act as the officer. The worker hears the new status on their next missed call.</p>
+    </div>
+  </section>
+
+  <section class="pane" id="p-volunteers">
+    <div class="card">
+      <div class="card-h"><span class="eyebrow">Calls HAQ would not guess on</span></div>
+      <div class="tablewrap"><table id="eTable"></table></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-sms">
+    <div class="card">
+      <div class="card-h"><span class="eyebrow">Outgoing SMS (mock gateway)</span></div>
+      <div class="tablewrap"><table id="sTable"></table></div>
+    </div>
+  </section>
+</div>
+
+<dialog id="dlg">
+  <div id="dlgBody"></div>
+  <form method="dialog" style="text-align:right;margin-top:16px"><button class="btn">Close</button></form>
+</dialog>
+
+<script src="/static/js/ops.js"></script>
+<script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onload="initMap()" onerror="mapOffline()"></script>
+</body>
+</html>

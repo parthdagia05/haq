@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+data/*.db
+data/recordings/
+.pytest_cache/
+.venv/
+.DS_Store
+.git
+deck/
